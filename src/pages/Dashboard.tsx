@@ -8,7 +8,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Video, Clock, FolderOpen } from "lucide-react";
+import { Plus, Video, Clock, FolderOpen, Trash2 } from "lucide-react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 
@@ -60,6 +61,16 @@ export default function Dashboard() {
       setCreating(false);
     } else if (data) {
       navigate(`/studio/${data.id}`);
+    }
+  };
+
+  const deleteProject = async (projectId: string) => {
+    const { error } = await supabase.from("projects").delete().eq("id", projectId);
+    if (error) {
+      toast({ variant: "destructive", title: "Error", description: error.message });
+    } else {
+      setProjects(prev => prev.filter(p => p.id !== projectId));
+      toast({ title: "Project deleted" });
     }
   };
 
@@ -143,15 +154,46 @@ export default function Dashboard() {
                     onClick={() => navigate(`/studio/${project.id}`)}
                   >
                     <CardContent className="p-0">
-                      <div className="aspect-video bg-muted/50 flex items-center justify-center">
+                      <div className="aspect-video bg-muted/50 flex items-center justify-center" onClick={() => navigate(`/studio/${project.id}`)}>
                         <Video className="h-8 w-8 text-muted-foreground/30" />
                       </div>
                       <div className="p-4">
                         <div className="mb-2 flex items-center justify-between">
-                          <h3 className="font-medium truncate">{project.name}</h3>
-                          <Badge variant="secondary" className={statusColors[project.status]}>
-                            {project.status}
-                          </Badge>
+                          <h3 className="font-medium truncate cursor-pointer" onClick={() => navigate(`/studio/${project.id}`)}>{project.name}</h3>
+                          <div className="flex items-center gap-2">
+                            <Badge variant="secondary" className={statusColors[project.status]}>
+                              {project.status}
+                            </Badge>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent onClick={(e) => e.stopPropagation()}>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete project?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will permanently delete "{project.name}". This action cannot be undone.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => deleteProject(project.id)}
+                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                  >
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
                         </div>
                         <p className="text-xs text-muted-foreground">
                           Updated {format(new Date(project.updated_at), "MMM d, yyyy")}
