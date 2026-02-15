@@ -69,11 +69,14 @@ serve(async (req) => {
       falBody.elements = elements;
     }
 
+    const FAL_MODEL_ID = "fal-ai/kling-video";
+    const FAL_SUBPATH = "o3/standard/video-to-video/edit";
+
     console.log("Submitting to fal.ai queue:", JSON.stringify(falBody));
 
-    // Submit to fal.ai queue
+    // Submit to fal.ai queue (uses full path with subpath)
     const submitRes = await fetch(
-      "https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit",
+      `https://queue.fal.run/${FAL_MODEL_ID}/${FAL_SUBPATH}`,
       {
         method: "POST",
         headers: {
@@ -113,7 +116,7 @@ serve(async (req) => {
       await new Promise((r) => setTimeout(r, pollInterval));
 
       const statusRes = await fetch(
-        `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit/requests/${requestId}/status`,
+        `https://queue.fal.run/${FAL_MODEL_ID}/requests/${requestId}/status`,
         {
           headers: { Authorization: `Key ${FAL_KEY}` },
         }
@@ -130,7 +133,7 @@ serve(async (req) => {
       if (statusData.status === "COMPLETED") {
         // Fetch result
         const resultRes = await fetch(
-          `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit/requests/${requestId}`,
+          `https://queue.fal.run/${FAL_MODEL_ID}/requests/${requestId}`,
           {
             headers: { Authorization: `Key ${FAL_KEY}` },
           }
