@@ -13,11 +13,19 @@ serve(async (req) => {
   }
 
   try {
-    const { projectId, prompt, model, videoUrl, maskUrl, productImageUrl } = await req.json();
+    const { projectId, prompt, videoUrl, elements } = await req.json();
 
-    if (!projectId || !prompt) {
-      return new Response(JSON.stringify({ error: "projectId and prompt are required" }), {
+    if (!projectId || !prompt || !videoUrl) {
+      return new Response(JSON.stringify({ error: "projectId, prompt, and videoUrl are required" }), {
         status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const FAL_KEY = Deno.env.get("FAL_KEY");
+    if (!FAL_KEY) {
+      return new Response(JSON.stringify({ error: "FAL_KEY not configured" }), {
+        status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -33,7 +41,7 @@ serve(async (req) => {
         project_id: projectId,
         user_id: "00000000-0000-0000-0000-000000000000",
         prompt,
-        model: model || "kling",
+        model: "kling-o3",
         status: "processing",
       })
       .select()
@@ -47,78 +55,120 @@ serve(async (req) => {
       });
     }
 
-    // Update project status
     await supabase.from("projects").update({ status: "processing" }).eq("id", projectId);
 
-    // Call Lovable AI for scene analysis
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      await supabase.from("generations").update({ status: "failed", error_message: "AI API key not configured" }).eq("id", generation.id);
+    // Build fal.ai request body
+    const falBody: Record<string, unknown> = {
+      prompt,
+      video_url: videoUrl,
+      keep_audio: true,
+      shot_type: "customize",
+    };
+
+    if (elements && elements.length > 0) {
+      falBody.elements = elements;
+    }
+
+    console.log("Submitting to fal.ai queue:", JSON.stringify(falBody));
+
+    // Submit to fal.ai queue
+    const submitRes = await fetch(
+      "https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Key ${FAL_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(falBody),
+      }
+    );
+
+    if (!submitRes.ok) {
+      const errText = await submitRes.text();
+      console.error("fal.ai submit error:", submitRes.status, errText);
+      await supabase.from("generations").update({ status: "failed", error_message: `fal.ai error: ${submitRes.status}`, completed_at: new Date().toISOString() }).eq("id", generation.id);
       await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-      return new Response(JSON.stringify({ error: "AI API key not configured" }), {
+      return new Response(JSON.stringify({ error: `fal.ai submission failed: ${submitRes.status}` }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const systemPrompt = `You are an AI video production assistant specializing in product placement. 
-Analyze the scene described and generate a detailed description of how the product should be composited into the video.
-Include details about: lighting direction, shadows, perspective matching, color grading adjustments, and blending technique.
-Respond with a JSON object containing:
-- "analysis": a detailed scene analysis
-- "placement_instructions": step-by-step compositing instructions  
-- "confidence_score": 0-100 rating of placement feasibility
-- "suggested_adjustments": array of recommended tweaks`;
+    const submitData = await submitRes.json();
+    const requestId = submitData.request_id;
+    console.log("fal.ai request_id:", requestId);
 
-    const userPrompt = `Scene context: ${prompt}
-Video URL: ${videoUrl || "not provided"}
-Mask area: ${maskUrl ? "provided" : "not provided"}
-Product image: ${productImageUrl ? "provided" : "not provided"}
-Model requested: ${model || "kling"}
+    // Save request_id in generation settings
+    await supabase.from("generations").update({
+      settings: { fal_request_id: requestId },
+    }).eq("id", generation.id);
 
-Analyze this scene and provide product placement instructions.`;
+    // Poll for completion (max ~5 minutes)
+    const maxPolls = 60;
+    const pollInterval = 5000;
+    let resultData = null;
 
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((r) => setTimeout(r, pollInterval));
 
-    if (!aiResponse.ok) {
-      const errText = await aiResponse.text();
-      console.error("AI gateway error:", aiResponse.status, errText);
-      
-      const status = aiResponse.status;
-      let errorMsg = "AI analysis failed";
-      if (status === 429) errorMsg = "Rate limit exceeded, please try again later";
-      if (status === 402) errorMsg = "AI credits exhausted, please add funds";
+      const statusRes = await fetch(
+        `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit/requests/${requestId}/status`,
+        {
+          headers: { Authorization: `Key ${FAL_KEY}` },
+        }
+      );
 
-      await supabase.from("generations").update({ status: "failed", error_message: errorMsg, completed_at: new Date().toISOString() }).eq("id", generation.id);
+      if (!statusRes.ok) {
+        console.error("Poll status error:", statusRes.status);
+        continue;
+      }
+
+      const statusData = await statusRes.json();
+      console.log(`Poll ${i + 1}: status=${statusData.status}`);
+
+      if (statusData.status === "COMPLETED") {
+        // Fetch result
+        const resultRes = await fetch(
+          `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit/requests/${requestId}`,
+          {
+            headers: { Authorization: `Key ${FAL_KEY}` },
+          }
+        );
+        if (resultRes.ok) {
+          resultData = await resultRes.json();
+        }
+        break;
+      }
+
+      if (statusData.status === "FAILED") {
+        const errMsg = statusData.error || "Video generation failed";
+        await supabase.from("generations").update({ status: "failed", error_message: errMsg, completed_at: new Date().toISOString() }).eq("id", generation.id);
+        await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
+        return new Response(JSON.stringify({ error: errMsg }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    if (!resultData) {
+      await supabase.from("generations").update({ status: "failed", error_message: "Generation timed out", completed_at: new Date().toISOString() }).eq("id", generation.id);
       await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-
-      return new Response(JSON.stringify({ error: errorMsg }), {
-        status: status === 429 ? 429 : status === 402 ? 402 : 500,
+      return new Response(JSON.stringify({ error: "Generation timed out after 5 minutes" }), {
+        status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const aiData = await aiResponse.json();
-    const aiContent = aiData.choices?.[0]?.message?.content || "No analysis generated";
+    const videoResultUrl = resultData.video?.url || null;
+    console.log("Result video URL:", videoResultUrl);
 
-    // Update generation as completed with AI analysis
     await supabase.from("generations").update({
       status: "completed",
+      result_url: videoResultUrl,
       completed_at: new Date().toISOString(),
-      settings: { ai_analysis: aiContent, model_used: model || "kling" },
+      settings: { fal_request_id: requestId, fal_result: resultData },
     }).eq("id", generation.id);
 
     await supabase.from("projects").update({ status: "completed" }).eq("id", projectId);
@@ -126,7 +176,7 @@ Analyze this scene and provide product placement instructions.`;
     return new Response(JSON.stringify({
       success: true,
       generationId: generation.id,
-      analysis: aiContent,
+      videoUrl: videoResultUrl,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
