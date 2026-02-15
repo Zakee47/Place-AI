@@ -1,52 +1,65 @@
 
 
-# New Project Creation Fix + Before/After Comparison Slider
+# Fix Project Creation and Integrate Kling Video-to-Video API
 
-## Overview
-Two changes: (1) ensure the "New Project" button on the Dashboard works reliably and navigates to the Studio, and (2) add an interactive before/after image comparison slider to the Landing page hero section.
+## Problem
+Creating a new project fails with a **409 foreign key error**: the `projects.user_id` column references `auth.users(id)`, but the app uses a hardcoded anonymous UUID that doesn't exist in that table. The same constraint exists on `generations.user_id`.
 
----
+## Plan
 
-## 1. New Project Creation (Dashboard)
+### 1. Database Migration: Drop Foreign Key Constraints
+Remove the foreign key constraints that link `projects.user_id` and `generations.user_id` to `auth.users(id)`. This allows the app to work without authentication.
 
-The `createProject` function in `Dashboard.tsx` already exists and inserts into the `projects` table then navigates to `/studio/:id`. This should work now that RLS policies are public. No structural changes needed -- just verify it functions. If the user wants a "New Project" option from outside the dashboard (e.g. from the header or landing page), we can add that too.
+```text
+ALTER TABLE public.projects DROP CONSTRAINT projects_user_id_fkey;
+ALTER TABLE public.generations DROP CONSTRAINT generations_user_id_fkey;
+```
 
-**Minor improvements:**
-- Add a loading/disabled state to the "New Project" button while the insert is in progress to prevent double-clicks
-- Add the "New Project" button to `AppHeader.tsx` so it's accessible from any page
+### 2. Add FAL_KEY Secret
+The Kling O3 API is accessed through fal.ai, which requires an API key. You'll be prompted to enter your `FAL_KEY` so the edge function can call the Kling endpoint.
 
----
+### 3. Rewrite Edge Function for Kling API
+Replace the current `generate-video` edge function (which only does AI text analysis) with real video generation using the Kling O3 Edit Video endpoint:
 
-## 2. Before/After Comparison Slider (Landing Page)
+- **Endpoint**: `https://fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit`
+- Accept `projectId`, `prompt`, `videoUrl`, and `elements` (reference images for the product)
+- Submit the job to fal.ai, then poll for completion using the queue API
+- On completion, save the result video URL to the `generations` table and update project status
+- Handle errors and rate limits
 
-Create a new `BeforeAfterSlider` component and add it to the Landing page, replacing the current mock preview placeholder.
+### 4. Simplify Studio Workflow (3 Steps)
+Redesign the Studio to match the Kling API's actual inputs -- no manual masking step needed since Kling handles editing via prompt instructions:
 
-**Component: `src/components/BeforeAfterSlider.tsx`**
-- Two overlapping images (before = original scene, after = scene with product placed)
-- A draggable vertical divider that clips the "after" image
-- Uses mouse/touch drag events on a slider handle
-- Labels "Before" and "After" on each side
-- Since we don't have real product placement images yet, use gradient/illustrated placeholders that visually demonstrate the concept (a plain scene vs. one with a product overlay)
+**Step 1 - Upload Video**: Upload original video (MP4/MOV, 3-10s, 720-2160px). Store in `videos` bucket.
 
-**How it works:**
-- Container holds two absolutely-positioned images stacked
-- The "after" image is clipped using `clip-path: inset(0 X% 0 0)` based on slider position
-- A vertical line with a circular drag handle sits at the divider
-- Mouse/touch events track horizontal movement to update the clip position
-- Animated entrance with Framer Motion
+**Step 2 - Product & Prompt**: 
+- Upload reference images for the product element (referenced as `@Element1` in prompt)
+- Optionally upload a frontal image for better character/object matching
+- Write the prompt describing what to change (e.g., "Place the product from @Element1 on the table")
 
-**Landing page update (`src/pages/Landing.tsx`):**
-- Replace the current mock preview block (lines 67-89) with the `BeforeAfterSlider` component
-- Uses placeholder gradient visuals: "before" shows a simple table scene mockup, "after" shows the same with a product highlight overlay
+**Step 3 - Generate**: 
+- Call edge function with video URL, prompt, and element images
+- Show real progress with polling
+- Display result video with download option when complete
 
----
-
-## Files
+### 5. Files Changed
 
 | File | Action |
 |------|--------|
-| `src/components/BeforeAfterSlider.tsx` | Create -- draggable comparison slider component |
-| `src/pages/Landing.tsx` | Modify -- replace mock preview with BeforeAfterSlider |
-| `src/pages/Dashboard.tsx` | Modify -- add loading state to New Project button |
-| `src/components/AppHeader.tsx` | Modify -- add New Project button to header nav |
+| Database migration | Drop FK constraints on projects and generations |
+| `supabase/functions/generate-video/index.ts` | Rewrite to call Kling O3 via fal.ai queue API |
+| `src/pages/Studio.tsx` | Simplify to 3 steps; remove mask step; add element images; show result video |
+
+### Technical Details
+
+**Kling API integration pattern** (queue-based for long-running video generation):
+1. POST to `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit` to submit
+2. Poll `https://queue.fal.run/.../status/{request_id}` until complete
+3. Fetch result from `https://queue.fal.run/.../result/{request_id}`
+
+**Edge function flow:**
+1. Receive request with videoUrl, prompt, elements
+2. Submit to fal.ai queue
+3. Return the request_id immediately
+4. Client polls a separate status endpoint (or the edge function polls and updates DB)
 
