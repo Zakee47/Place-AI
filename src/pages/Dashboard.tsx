@@ -32,6 +32,7 @@ export default function Dashboard() {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("newest");
   const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -47,6 +48,8 @@ export default function Dashboard() {
   }, []);
 
   const createProject = async () => {
+    if (creating) return;
+    setCreating(true);
     const { data, error } = await supabase
       .from("projects")
       .insert({ user_id: ANON_USER_ID, name: "Untitled Project" })
@@ -54,6 +57,7 @@ export default function Dashboard() {
       .single();
     if (error) {
       toast({ variant: "destructive", title: "Error", description: error.message });
+      setCreating(false);
     } else if (data) {
       navigate(`/studio/${data.id}`);
     }
@@ -80,8 +84,8 @@ export default function Dashboard() {
                 <TabsTrigger value="projects">Projects</TabsTrigger>
                 <TabsTrigger value="history">History</TabsTrigger>
               </TabsList>
-              <Button onClick={createProject} className="gap-2">
-                <Plus className="h-4 w-4" /> New Project
+              <Button onClick={createProject} disabled={creating} className="gap-2">
+                <Plus className="h-4 w-4" /> {creating ? "Creating…" : "New Project"}
               </Button>
             </div>
           </div>
