@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Upload, Paintbrush, Package, Sparkles,
   ArrowLeft, ArrowRight, Undo2, Redo2, Eraser,
-  Download, Check, ChevronLeft
+  Download, Check, ChevronLeft, AlertCircle
 } from "lucide-react";
 
 type Project = Tables<"projects">;
@@ -59,7 +59,8 @@ export default function Studio() {
   // Step 4: Generate
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [resultAnalysis, setResultAnalysis] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -127,7 +128,7 @@ export default function Studio() {
     }
   }, [step, capturedFrame]);
 
-  // Drawing
+  // Drawing helpers
   const getPos = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     const scaleX = canvasRef.current!.width / rect.width;
@@ -135,10 +136,7 @@ export default function Studio() {
     return { x: (e.clientX - rect.left) * scaleX, y: (e.clientY - rect.top) * scaleY };
   };
 
-  const startDraw = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    setIsDrawing(true);
-    draw(e);
-  };
+  const startDraw = (e: React.MouseEvent<HTMLCanvasElement>) => { setIsDrawing(true); draw(e); };
 
   const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isDrawing || !canvasRef.current) return;
@@ -168,18 +166,16 @@ export default function Studio() {
     if (historyIndex <= 0 || !canvasRef.current) return;
     const ctx = canvasRef.current.getContext("2d");
     if (!ctx) return;
-    const newIndex = historyIndex - 1;
-    ctx.putImageData(maskHistory[newIndex], 0, 0);
-    setHistoryIndex(newIndex);
+    ctx.putImageData(maskHistory[historyIndex - 1], 0, 0);
+    setHistoryIndex(historyIndex - 1);
   };
 
   const redo = () => {
     if (historyIndex >= maskHistory.length - 1 || !canvasRef.current) return;
     const ctx = canvasRef.current.getContext("2d");
     if (!ctx) return;
-    const newIndex = historyIndex + 1;
-    ctx.putImageData(maskHistory[newIndex], 0, 0);
-    setHistoryIndex(newIndex);
+    ctx.putImageData(maskHistory[historyIndex + 1], 0, 0);
+    setHistoryIndex(historyIndex + 1);
   };
 
   const clearMask = () => {
@@ -209,59 +205,67 @@ export default function Studio() {
     await supabase.from("projects").update({ prompt, model }).eq("id", id);
   };
 
-  // Generate (mock)
+  // Generate with edge function
   const handleGenerate = async () => {
     if (!id) return;
     setGenerating(true);
     setProgress(0);
+    setGenerationError(null);
+    setResultAnalysis(null);
     await saveProject();
 
     // Upload mask
+    let maskUrl: string | null = null;
     if (canvasRef.current) {
       const blob = await new Promise<Blob | null>(r => canvasRef.current!.toBlob(r, "image/png"));
       if (blob) {
         const path = `anon/${id}/mask.png`;
         await supabase.storage.from("masks").upload(path, blob, { upsert: true });
         const { data: maskUrlData } = supabase.storage.from("masks").getPublicUrl(path);
-        await supabase.from("projects").update({ mask_url: maskUrlData.publicUrl }).eq("id", id);
+        maskUrl = maskUrlData.publicUrl;
+        await supabase.from("projects").update({ mask_url: maskUrl }).eq("id", id);
       }
     }
 
     // Upload product image
+    let productImageUrl: string | null = null;
     if (productFile) {
       const path = `anon/${id}/${productFile.name}`;
       await supabase.storage.from("products").upload(path, productFile, { upsert: true });
       const { data: prodUrlData } = supabase.storage.from("products").getPublicUrl(path);
-      await supabase.from("projects").update({ product_image_url: prodUrlData.publicUrl }).eq("id", id);
+      productImageUrl = prodUrlData.publicUrl;
+      await supabase.from("projects").update({ product_image_url: productImageUrl }).eq("id", id);
     }
 
-    // Create generation record
-    await supabase.from("generations").insert({
-      project_id: id,
-      user_id: ANON_USER_ID,
-      prompt,
-      model,
-      status: "processing",
-    });
+    setProgress(30);
 
-    // Simulate progress
-    const interval = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          return 100;
-        }
-        return prev + 5;
+    // Call edge function
+    try {
+      const response = await supabase.functions.invoke("generate-video", {
+        body: {
+          projectId: id,
+          prompt,
+          model,
+          videoUrl: project?.video_url || videoUrl,
+          maskUrl,
+          productImageUrl,
+        },
       });
-    }, 500);
 
-    setTimeout(async () => {
-      clearInterval(interval);
+      if (response.error) {
+        throw new Error(response.error.message || "Generation failed");
+      }
+
       setProgress(100);
+      setResultAnalysis(response.data.analysis);
+      toast({ title: "Generation complete!", description: "AI analysis is ready to review." });
+    } catch (err: any) {
+      console.error("Generation error:", err);
+      setGenerationError(err.message || "An unexpected error occurred");
+      toast({ variant: "destructive", title: "Generation failed", description: err.message });
+    } finally {
       setGenerating(false);
-      await supabase.from("projects").update({ status: "completed" }).eq("id", id);
-      toast({ title: "Generation complete!", description: "Your product placement is ready to review." });
-    }, 10000);
+    }
   };
 
   if (loading) {
@@ -328,12 +332,7 @@ export default function Studio() {
                 <Upload className="mb-3 h-10 w-10 text-muted-foreground/50" />
                 <span className="text-sm font-medium">Drop a video file or click to browse</span>
                 <span className="text-xs text-muted-foreground">MP4, WebM, MOV up to 500MB</span>
-                <input
-                  type="file"
-                  accept="video/*"
-                  className="hidden"
-                  onChange={e => e.target.files?.[0] && handleVideoUpload(e.target.files[0])}
-                />
+                <input type="file" accept="video/*" className="hidden" onChange={e => e.target.files?.[0] && handleVideoUpload(e.target.files[0])} />
               </label>
             ) : (
               <div className="space-y-4">
@@ -350,12 +349,8 @@ export default function Studio() {
                 </div>
                 {capturedFrame && (
                   <Card>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm">Captured Frame</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <img src={capturedFrame} alt="Captured frame" className="max-h-48 rounded-lg" />
-                    </CardContent>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">Captured Frame</CardTitle></CardHeader>
+                    <CardContent><img src={capturedFrame} alt="Captured frame" className="max-h-48 rounded-lg" /></CardContent>
                   </Card>
                 )}
               </div>
@@ -378,15 +373,9 @@ export default function Studio() {
                 <p className="text-sm text-muted-foreground">Paint over the area where the product should be placed.</p>
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="icon" onClick={undo} disabled={historyIndex <= 0}>
-                  <Undo2 className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="icon" onClick={redo} disabled={historyIndex >= maskHistory.length - 1}>
-                  <Redo2 className="h-4 w-4" />
-                </Button>
-                <Button variant="outline" size="sm" onClick={clearMask} className="gap-1.5">
-                  <Eraser className="h-3.5 w-3.5" /> Clear
-                </Button>
+                <Button variant="outline" size="icon" onClick={undo} disabled={historyIndex <= 0}><Undo2 className="h-4 w-4" /></Button>
+                <Button variant="outline" size="icon" onClick={redo} disabled={historyIndex >= maskHistory.length - 1}><Redo2 className="h-4 w-4" /></Button>
+                <Button variant="outline" size="sm" onClick={clearMask} className="gap-1.5"><Eraser className="h-3.5 w-3.5" /> Clear</Button>
               </div>
             </div>
 
@@ -403,24 +392,13 @@ export default function Studio() {
               </Card>
 
               <div className="flex-1 overflow-auto rounded-xl border border-border bg-card">
-                <canvas
-                  ref={canvasRef}
-                  className="w-full cursor-crosshair"
-                  onMouseDown={startDraw}
-                  onMouseMove={draw}
-                  onMouseUp={endDraw}
-                  onMouseLeave={endDraw}
-                />
+                <canvas ref={canvasRef} className="w-full cursor-crosshair" onMouseDown={startDraw} onMouseMove={draw} onMouseUp={endDraw} onMouseLeave={endDraw} />
               </div>
             </div>
 
             <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(1)} className="gap-2">
-                <ArrowLeft className="h-4 w-4" /> Back
-              </Button>
-              <Button onClick={() => setStep(3)} className="gap-2">
-                Next: Product & Prompt <ArrowRight className="h-4 w-4" />
-              </Button>
+              <Button variant="outline" onClick={() => setStep(1)} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>
+              <Button onClick={() => setStep(3)} className="gap-2">Next: Product & Prompt <ArrowRight className="h-4 w-4" /></Button>
             </div>
           </div>
         )}
@@ -435,9 +413,7 @@ export default function Studio() {
 
             <div className="grid gap-6 md:grid-cols-2">
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Product Image</CardTitle>
-                </CardHeader>
+                <CardHeader><CardTitle className="text-sm">Product Image</CardTitle></CardHeader>
                 <CardContent>
                   {!productPreview ? (
                     <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
@@ -474,12 +450,8 @@ export default function Studio() {
             </div>
 
             <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(2)} className="gap-2">
-                <ArrowLeft className="h-4 w-4" /> Back
-              </Button>
-              <Button onClick={() => setStep(4)} disabled={!prompt} className="gap-2">
-                Next: Generate <ArrowRight className="h-4 w-4" />
-              </Button>
+              <Button variant="outline" onClick={() => setStep(2)} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>
+              <Button onClick={() => setStep(4)} disabled={!prompt} className="gap-2">Next: Generate <ArrowRight className="h-4 w-4" /></Button>
             </div>
           </div>
         )}
@@ -489,7 +461,7 @@ export default function Studio() {
           <div className="mx-auto max-w-3xl space-y-6">
             <div>
               <h2 className="text-xl font-semibold">Generate & Review</h2>
-              <p className="text-sm text-muted-foreground">Submit your project for AI-powered product placement.</p>
+              <p className="text-sm text-muted-foreground">Submit your project for AI-powered product placement analysis.</p>
             </div>
 
             <Card>
@@ -516,22 +488,40 @@ export default function Studio() {
                 <CardContent className="p-6 text-center space-y-4">
                   <div className="h-8 w-8 mx-auto animate-spin rounded-full border-4 border-primary border-t-transparent" />
                   <div>
-                    <p className="font-medium">Generating product placement...</p>
-                    <p className="text-sm text-muted-foreground">This may take a moment</p>
+                    <p className="font-medium">Analyzing scene & generating placement...</p>
+                    <p className="text-sm text-muted-foreground">AI is processing your request</p>
                   </div>
                   <Progress value={progress} className="max-w-md mx-auto" />
                   <p className="text-xs text-muted-foreground font-mono">{progress}%</p>
                 </CardContent>
               </Card>
-            ) : resultUrl ? (
+            ) : generationError ? (
+              <Card className="border-destructive/50">
+                <CardContent className="p-6 space-y-4">
+                  <div className="flex items-center gap-3 text-destructive">
+                    <AlertCircle className="h-5 w-5" />
+                    <p className="font-medium">Generation Failed</p>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{generationError}</p>
+                  <Button onClick={() => { setGenerationError(null); handleGenerate(); }} className="gap-2">
+                    <Sparkles className="h-4 w-4" /> Try Again
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : resultAnalysis ? (
               <Card>
                 <CardContent className="p-6 space-y-4">
-                  <div className="rounded-lg overflow-hidden border border-border">
-                    <video src={resultUrl} controls className="w-full" />
+                  <div className="flex items-center gap-2 text-primary">
+                    <Check className="h-5 w-5" />
+                    <p className="font-medium">AI Analysis Complete</p>
+                  </div>
+                  <div className="rounded-lg bg-muted p-4">
+                    <pre className="whitespace-pre-wrap text-sm text-foreground">{resultAnalysis}</pre>
                   </div>
                   <div className="flex gap-3">
-                    <Button className="gap-2"><Download className="h-4 w-4" /> Download Result</Button>
-                    <Button variant="outline" onClick={() => { setGenerating(false); setResultUrl(null); setProgress(0); }}>Generate Again</Button>
+                    <Button variant="outline" onClick={() => { setResultAnalysis(null); }}>
+                      Generate Again
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -540,7 +530,7 @@ export default function Studio() {
                 <Button size="lg" onClick={handleGenerate} className="gap-2 px-8">
                   <Sparkles className="h-5 w-5" /> Generate Product Placement
                 </Button>
-                <p className="text-xs text-muted-foreground">This will use your configured AI API key</p>
+                <p className="text-xs text-muted-foreground">AI will analyze your scene and provide placement instructions</p>
               </div>
             )}
 
