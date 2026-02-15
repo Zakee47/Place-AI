@@ -1,30 +1,23 @@
 
-
-# Add Status Dropdown to Marketplace Job Detail Page
+# Side-by-Side Before/After Video Comparison
 
 ## What Changes
-Replace the static status badge on the job detail page with a dropdown menu that lets you manually change the job's status between `open`, `in_progress`, `completed`, and `closed`.
+When a video is successfully generated (Step 3), replace the current single-video result view with a side-by-side layout showing the original video on the left ("Before") and the generated video on the right ("After").
 
 ## How It Works
-- The current status badge becomes a clickable dropdown using the existing `Select` component from shadcn/ui
-- Selecting a new status updates the `marketplace_jobs` table immediately
-- A toast notification confirms the change
-- The badge color updates to reflect the new status (green for open, blue for in_progress, etc.)
-- If the status is changed away from "open", the "Accept Job" button hides accordingly
+- After generation completes, both videos appear next to each other in a responsive two-column grid
+- Each video has a label ("Before" / "After") above it
+- Both videos have playback controls
+- The Download button still downloads the generated (After) video
+- On mobile, the videos stack vertically instead of side-by-side
 
 ## Technical Details
 
-**File modified:** `src/pages/MarketplaceJobDetail.tsx`
+**File modified:** `src/pages/Studio.tsx`
 
-Changes:
-1. Import `Select`, `SelectTrigger`, `SelectContent`, `SelectItem`, `SelectValue` from shadcn/ui
-2. Replace the static `Badge` showing status with a `Select` dropdown
-3. Add an `updateStatus` handler that calls `supabase.from("marketplace_jobs").update({ status }).eq("id", job.id)`
-4. Update local state after successful DB update
-5. Style each status option with appropriate colors
+Update the `resultVideoUrl` success block (lines 432-453) to:
 
-Status options and colors:
-- `open` -- green/default
-- `in_progress` -- blue/secondary
-- `completed` -- purple
-- `closed` -- gray/muted
+1. Replace the single `<video>` with a two-column grid (`grid grid-cols-1 md:grid-cols-2 gap-4`)
+2. Left column: "Before" label + original video using `videoUrl` (the uploaded source video)
+3. Right column: "After" label + generated video using `resultVideoUrl`
+4. Keep existing Download and "Generate Again" buttons below the grid
