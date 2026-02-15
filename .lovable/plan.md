@@ -1,49 +1,52 @@
 
 
-# Remove Auth and Apply Light Color Scheme
+# Continue Implementation: Fix Database Access and Add AI Generation
 
-## Overview
-Remove all authentication requirements and update the color scheme to match the reference image: a soft lavender/light gray background with clean white cards and a blue-purple accent color.
+## Current Status
+The UI is built (Landing, Dashboard, Studio, Settings) but there are critical issues preventing the app from working, plus the AI generation is still mocked.
 
-## Changes
+## Problem: Database and Storage Are Inaccessible
+All RLS (Row Level Security) policies require authenticated users (`auth.uid()`), but authentication was removed. This means **every database query and file upload silently fails**. Creating projects, saving data, and uploading videos/masks/products all break.
 
-### 1. Remove Authentication
-- Remove the `/auth` route from `App.tsx`
-- Remove `ProtectedRoute` wrappers from Dashboard, Studio, and Settings routes
-- Remove `AuthProvider` from `App.tsx`
-- Update `AppHeader.tsx` to remove the user dropdown/sign-out menu (replace with simple nav)
-- Update `Landing.tsx` to remove sign-in/sign-up CTAs (link directly to `/dashboard`)
-- Update `Dashboard.tsx`, `Studio.tsx`, and `Settings.tsx` to remove all `useAuth()` references and user-based queries
-- For database operations, use a hardcoded anonymous user ID or remove user-scoping temporarily
+## Plan
 
-### 2. Light Color Scheme (Matching Reference)
-Update `src/index.css` CSS variables to match the reference screenshot:
+### 1. Fix RLS Policies for Public Access
+Run a database migration to replace all auth-based policies with open access policies on `projects`, `generations`, and `profiles` tables, as well as all storage buckets (`videos`, `masks`, `products`, `results`). This allows the app to function without login.
 
-**Light theme (default):**
-- Background: soft lavender-gray (similar to `hsl(240 20% 96%)`)
-- Cards/Surfaces: pure white
-- Primary accent: blue-purple (similar to `hsl(245 80% 55%)`)
-- Borders: very subtle light gray
-- Text: dark gray/near-black
-- Muted text: medium gray
+### 2. Create AI Video Generation Edge Function
+Build a `generate-video` backend function that:
+- Receives the video URL, mask image, product image, prompt, and model selection
+- Uses Lovable AI (Gemini) to analyze the scene and generate a description of how the product should be placed
+- Updates the generation record with status and results
+- Returns progress updates
 
-**Dark theme:** Keep as a secondary option but set `defaultTheme="light"` in the ThemeProvider.
+Since true video-to-video AI models (Kling, Veo, Runway) require external API keys, the initial implementation will use Lovable AI to generate an image-based product placement preview as a proof of concept, with the architecture ready to swap in a real video API later.
 
-### 3. Update Landing Page
-- Restyle to match the reference aesthetic: clean, minimal, with the soft lavender gradient background
-- Update CTA buttons to go directly to `/dashboard` instead of `/auth`
+### 3. Wire Studio to Edge Function
+Replace the mock `setTimeout` generation in `Studio.tsx` with a real call to the edge function, including:
+- Proper status polling from the `generations` table
+- Error handling and retry
+- Displaying the actual result
 
-### 4. Files Modified
-- `src/App.tsx` - Remove AuthProvider, ProtectedRoute, auth route
-- `src/index.css` - New light color palette
-- `src/pages/Landing.tsx` - Remove auth links, update styling
-- `src/components/AppHeader.tsx` - Remove auth-dependent dropdown
-- `src/pages/Dashboard.tsx` - Remove auth dependency
-- `src/pages/Studio.tsx` - Remove auth dependency  
-- `src/pages/Settings.tsx` - Remove auth dependency
+### 4. Flesh Out Settings Page
+Add actual settings content:
+- Default model selection preference
+- Generation history stats (count, last generated)
+- About section with app info
 
-### Technical Notes
-- The `AuthContext.tsx` and `Auth.tsx` files will be kept but unused (can be cleaned up later if auth is re-added)
-- Database operations that require `user_id` will use a placeholder constant or be made optional
-- The `ProtectedRoute` component will no longer be used in routing
+### Technical Details
+
+**Migration SQL** -- Drop all existing `auth.uid()` policies and replace with permissive `true` policies for all CRUD operations on `projects`, `generations`, `profiles`, and storage objects.
+
+**Edge Function (`generate-video`):**
+- POST endpoint accepting `{ projectId, videoUrl, maskUrl, productImageUrl, prompt, model }`
+- Updates `generations` table status from `processing` to `completed` or `failed`
+- Uses `LOVABLE_API_KEY` (already configured) for AI calls
+
+**Files to create:**
+- `supabase/functions/generate-video/index.ts`
+
+**Files to modify:**
+- `src/pages/Studio.tsx` -- replace mock generation with edge function call and polling
+- `src/pages/Settings.tsx` -- add real settings content
 
