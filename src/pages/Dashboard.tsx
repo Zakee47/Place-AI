@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Video, Clock, FolderOpen, Trash2 } from "lucide-react";
+import { Plus, Video, Clock, FolderOpen, Trash2, RefreshCw } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +34,7 @@ export default function Dashboard() {
   const [sort, setSort] = useState("newest");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const fetchData = async () => {
@@ -71,6 +72,46 @@ export default function Dashboard() {
     } else {
       setProjects(prev => prev.filter(p => p.id !== projectId));
       toast({ title: "Project deleted" });
+    }
+  };
+
+  const checkGenerationStatus = async (projectId: string) => {
+    setCheckingStatus(prev => ({ ...prev, [projectId]: true }));
+    try {
+      // Find the latest processing generation for this project
+      const { data: gens } = await supabase
+        .from("generations")
+        .select("id")
+        .eq("project_id", projectId)
+        .eq("status", "processing")
+        .order("started_at", { ascending: false })
+        .limit(1);
+
+      if (!gens || gens.length === 0) {
+        toast({ title: "No processing generation found for this project" });
+        return;
+      }
+
+      const response = await supabase.functions.invoke("check-generation", {
+        body: { generationId: gens[0].id },
+      });
+
+      if (response.error) throw new Error(response.error.message);
+
+      const result = response.data;
+      if (result.status === "completed") {
+        setProjects(prev => prev.map(p => p.id === projectId ? { ...p, status: "completed" as const } : p));
+        toast({ title: "Video ready!", description: "Your generated video is available." });
+      } else if (result.status === "failed") {
+        setProjects(prev => prev.map(p => p.id === projectId ? { ...p, status: "failed" as const } : p));
+        toast({ variant: "destructive", title: "Generation failed", description: result.error });
+      } else {
+        toast({ title: "Still processing", description: "The video is not ready yet. Try again in a few minutes." });
+      }
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Error", description: err.message });
+    } finally {
+      setCheckingStatus(prev => ({ ...prev, [projectId]: false }));
     }
   };
 
@@ -164,6 +205,20 @@ export default function Dashboard() {
                             <Badge variant="secondary" className={statusColors[project.status]}>
                               {project.status}
                             </Badge>
+                            {project.status === "processing" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                disabled={checkingStatus[project.id]}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  checkGenerationStatus(project.id);
+                                }}
+                              >
+                                <RefreshCw className={`h-4 w-4 ${checkingStatus[project.id] ? "animate-spin" : ""}`} />
+                              </Button>
+                            )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button

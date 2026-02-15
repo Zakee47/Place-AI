@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Upload, Package, Sparkles,
   ArrowLeft, ArrowRight,
-  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase
+  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase, RefreshCw
 } from "lucide-react";
 
 type Project = Tables<"projects">;
@@ -48,6 +48,7 @@ export default function Studio() {
   const [progress, setProgress] = useState(0);
   const [resultVideoUrl, setResultVideoUrl] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
+  const [checkingStatus, setCheckingStatus] = useState(false);
 
   // Marketplace job context
   const [marketplaceJob, setMarketplaceJob] = useState<{ brand_name: string; product_image_url: string | null; additional_image_urls: any } | null>(null);
@@ -206,6 +207,52 @@ export default function Studio() {
       setGenerating(false);
     }
   };
+
+  // Check generation status for processing projects
+  const checkGenerationStatus = async () => {
+    if (!id) return;
+    setCheckingStatus(true);
+    try {
+      const { data: gens } = await supabase
+        .from("generations")
+        .select("id")
+        .eq("project_id", id)
+        .eq("status", "processing")
+        .order("started_at", { ascending: false })
+        .limit(1);
+
+      if (!gens || gens.length === 0) return;
+
+      const response = await supabase.functions.invoke("check-generation", {
+        body: { generationId: gens[0].id },
+      });
+
+      if (response.error) throw new Error(response.error.message);
+
+      const result = response.data;
+      if (result.status === "completed" && result.videoUrl) {
+        setResultVideoUrl(result.videoUrl);
+        setProject(prev => prev ? { ...prev, status: "completed" as const } : prev);
+        toast({ title: "Video ready!", description: "Your generated video has been retrieved." });
+      } else if (result.status === "failed") {
+        setGenerationError(result.error || "Generation failed");
+        setProject(prev => prev ? { ...prev, status: "failed" as const } : prev);
+      } else {
+        toast({ title: "Still processing", description: "The video is not ready yet. Try again in a few minutes." });
+      }
+    } catch (err: any) {
+      console.error("Check status error:", err);
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
+
+  // Auto-check when entering Step 3 with a processing project
+  useEffect(() => {
+    if (step === 3 && project?.status === "processing" && !generating && !resultVideoUrl) {
+      checkGenerationStatus();
+    }
+  }, [step, project?.status]);
 
   if (loading) {
     return (
@@ -469,10 +516,24 @@ export default function Studio() {
               </Card>
             ) : (
               <div className="flex flex-col items-center gap-4 py-8">
-                <Button size="lg" onClick={handleGenerate} disabled={!videoUrl || !prompt} className="gap-2 px-8">
-                  <Sparkles className="h-5 w-5" /> Generate Video
-                </Button>
-                <p className="text-xs text-muted-foreground">Kling O3 will edit your video based on the prompt and reference elements</p>
+                {project?.status === "processing" ? (
+                  <>
+                    <div className="text-center space-y-2">
+                      <p className="font-medium text-muted-foreground">Generation in progress on fal.ai</p>
+                      <p className="text-sm text-muted-foreground">The video may be ready — click below to check.</p>
+                    </div>
+                    <Button size="lg" onClick={checkGenerationStatus} disabled={checkingStatus} className="gap-2 px-8">
+                      <RefreshCw className={`h-5 w-5 ${checkingStatus ? "animate-spin" : ""}`} /> {checkingStatus ? "Checking..." : "Check Status"}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="lg" onClick={handleGenerate} disabled={!videoUrl || !prompt} className="gap-2 px-8">
+                      <Sparkles className="h-5 w-5" /> Generate Video
+                    </Button>
+                    <p className="text-xs text-muted-foreground">Kling O3 will edit your video based on the prompt and reference elements</p>
+                  </>
+                )}
               </div>
             )}
 
