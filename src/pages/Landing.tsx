@@ -25,10 +25,7 @@ export default function Landing() {
           </Link>
           <div className="flex items-center gap-3">
             <ThemeToggle />
-            <Link to="/auth">
-              <Button variant="ghost" size="sm">Sign In</Button>
-            </Link>
-            <Link to="/auth?tab=signup">
+            <Link to="/dashboard">
               <Button size="sm">Get Started</Button>
             </Link>
           </div>
@@ -37,14 +34,14 @@ export default function Landing() {
 
       {/* Hero */}
       <section className="relative flex min-h-screen items-center justify-center overflow-hidden pt-16">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(262_83%_58%/0.15),transparent_60%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(245_80%_55%/0.08),transparent_60%)]" />
         <div className="container relative z-10 mx-auto px-4 text-center">
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8 }}
           >
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-4 py-1.5 text-sm text-muted-foreground">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-sm text-muted-foreground">
               <span className="h-2 w-2 rounded-full bg-success animate-pulse" />
               AI-Powered Video Product Placement
             </div>
@@ -58,14 +55,9 @@ export default function Landing() {
               place your branded products with photorealistic precision.
             </p>
             <div className="mt-10 flex items-center justify-center gap-4">
-              <Link to="/auth?tab=signup">
+              <Link to="/dashboard">
                 <Button size="lg" className="gap-2 px-8 text-base">
                   Start Creating <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
-              <Link to="/auth">
-                <Button variant="outline" size="lg" className="text-base">
-                  Sign In
                 </Button>
               </Link>
             </div>
@@ -99,7 +91,7 @@ export default function Landing() {
       </section>
 
       {/* Features */}
-      <section className="border-t border-border bg-muted/30 py-24">
+      <section className="border-t border-border bg-card py-24">
         <div className="container mx-auto px-4">
           <div className="mb-16 text-center">
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">How It Works</h2>
@@ -113,7 +105,7 @@ export default function Landing() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: i * 0.1 }}
-                className="rounded-xl border border-border bg-card p-6"
+                className="rounded-xl border border-border bg-background p-6"
               >
                 <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <f.icon className="h-6 w-6" />

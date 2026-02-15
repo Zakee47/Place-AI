@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Tables } from "@/integrations/supabase/types";
 import { AppHeader } from "@/components/AppHeader";
@@ -16,6 +15,8 @@ import { useToast } from "@/hooks/use-toast";
 type Project = Tables<"projects">;
 type Generation = Tables<"generations">;
 
+const ANON_USER_ID = "00000000-0000-0000-0000-000000000000";
+
 const statusColors: Record<string, string> = {
   draft: "bg-muted text-muted-foreground",
   processing: "bg-warning/20 text-warning",
@@ -24,7 +25,6 @@ const statusColors: Record<string, string> = {
 };
 
 export default function Dashboard() {
-  const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
@@ -34,24 +34,22 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!user) return;
     const fetchData = async () => {
       const [projRes, genRes] = await Promise.all([
-        supabase.from("projects").select("*").eq("user_id", user.id).order("updated_at", { ascending: false }),
-        supabase.from("generations").select("*").eq("user_id", user.id).order("started_at", { ascending: false }).limit(20),
+        supabase.from("projects").select("*").order("updated_at", { ascending: false }),
+        supabase.from("generations").select("*").order("started_at", { ascending: false }).limit(20),
       ]);
       if (projRes.data) setProjects(projRes.data);
       if (genRes.data) setGenerations(genRes.data);
       setLoading(false);
     };
     fetchData();
-  }, [user]);
+  }, []);
 
   const createProject = async () => {
-    if (!user) return;
     const { data, error } = await supabase
       .from("projects")
-      .insert({ user_id: user.id, name: "Untitled Project" })
+      .insert({ user_id: ANON_USER_ID, name: "Untitled Project" })
       .select()
       .single();
     if (error) {

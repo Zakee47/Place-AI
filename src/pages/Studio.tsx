@@ -1,6 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { Tables } from "@/integrations/supabase/types";
 import { AppHeader } from "@/components/AppHeader";
@@ -21,6 +20,8 @@ import {
 
 type Project = Tables<"projects">;
 
+const ANON_USER_ID = "00000000-0000-0000-0000-000000000000";
+
 const STEPS = [
   { id: 1, label: "Upload Video", icon: Upload },
   { id: 2, label: "Mask Area", icon: Paintbrush },
@@ -30,7 +31,6 @@ const STEPS = [
 
 export default function Studio() {
   const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [project, setProject] = useState<Project | null>(null);
@@ -62,8 +62,8 @@ export default function Studio() {
   const [resultUrl, setResultUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!id || !user) return;
-    supabase.from("projects").select("*").eq("id", id).eq("user_id", user.id).single()
+    if (!id) return;
+    supabase.from("projects").select("*").eq("id", id).single()
       .then(({ data, error }) => {
         if (error || !data) {
           toast({ variant: "destructive", title: "Project not found" });
@@ -76,16 +76,16 @@ export default function Studio() {
         if (data.model) setModel(data.model);
         setLoading(false);
       });
-  }, [id, user]);
+  }, [id]);
 
   // Video upload
   const handleVideoUpload = async (file: File) => {
-    if (!user || !id) return;
+    if (!id) return;
     setVideoFile(file);
     const localUrl = URL.createObjectURL(file);
     setVideoUrl(localUrl);
 
-    const path = `${user.id}/${id}/${file.name}`;
+    const path = `anon/${id}/${file.name}`;
     const { error } = await supabase.storage.from("videos").upload(path, file, { upsert: true });
     if (error) {
       toast({ variant: "destructive", title: "Upload failed", description: error.message });
@@ -146,7 +146,7 @@ export default function Studio() {
     if (!ctx) return;
     const { x, y } = getPos(e);
     ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = "rgba(138, 43, 226, 0.4)";
+    ctx.fillStyle = "rgba(99, 60, 255, 0.4)";
     ctx.beginPath();
     ctx.arc(x, y, brushSize, 0, Math.PI * 2);
     ctx.fill();
@@ -209,9 +209,9 @@ export default function Studio() {
     await supabase.from("projects").update({ prompt, model }).eq("id", id);
   };
 
-  // Generate (mock for now - will wire to edge function)
+  // Generate (mock)
   const handleGenerate = async () => {
-    if (!user || !id) return;
+    if (!id) return;
     setGenerating(true);
     setProgress(0);
     await saveProject();
@@ -220,7 +220,7 @@ export default function Studio() {
     if (canvasRef.current) {
       const blob = await new Promise<Blob | null>(r => canvasRef.current!.toBlob(r, "image/png"));
       if (blob) {
-        const path = `${user.id}/${id}/mask.png`;
+        const path = `anon/${id}/mask.png`;
         await supabase.storage.from("masks").upload(path, blob, { upsert: true });
         const { data: maskUrlData } = supabase.storage.from("masks").getPublicUrl(path);
         await supabase.from("projects").update({ mask_url: maskUrlData.publicUrl }).eq("id", id);
@@ -229,7 +229,7 @@ export default function Studio() {
 
     // Upload product image
     if (productFile) {
-      const path = `${user.id}/${id}/${productFile.name}`;
+      const path = `anon/${id}/${productFile.name}`;
       await supabase.storage.from("products").upload(path, productFile, { upsert: true });
       const { data: prodUrlData } = supabase.storage.from("products").getPublicUrl(path);
       await supabase.from("projects").update({ product_image_url: prodUrlData.publicUrl }).eq("id", id);
@@ -238,7 +238,7 @@ export default function Studio() {
     // Create generation record
     await supabase.from("generations").insert({
       project_id: id,
-      user_id: user.id,
+      user_id: ANON_USER_ID,
       prompt,
       model,
       status: "processing",
@@ -294,7 +294,7 @@ export default function Studio() {
             className="max-w-xs border-none bg-transparent text-base font-medium focus-visible:ring-0"
           />
           <div className="ml-auto flex items-center gap-1">
-            {STEPS.map((s, i) => (
+            {STEPS.map((s) => (
               <button
                 key={s.id}
                 onClick={() => setStep(s.id)}
@@ -338,21 +338,13 @@ export default function Studio() {
             ) : (
               <div className="space-y-4">
                 <div className="overflow-hidden rounded-xl border border-border bg-card">
-                  <video
-                    ref={videoRef}
-                    src={videoUrl}
-                    controls
-                    className="w-full"
-                  />
+                  <video ref={videoRef} src={videoUrl} controls className="w-full" />
                 </div>
                 <div className="flex gap-3">
                   <Button onClick={captureFrame} className="gap-2">
                     <Check className="h-4 w-4" /> Capture This Frame
                   </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => { setVideoUrl(null); setVideoFile(null); setCapturedFrame(null); }}
-                  >
+                  <Button variant="outline" onClick={() => { setVideoUrl(null); setVideoFile(null); setCapturedFrame(null); }}>
                     Replace Video
                   </Button>
                 </div>
@@ -402,21 +394,11 @@ export default function Studio() {
               <Card className="w-48 shrink-0 p-4 space-y-4">
                 <div>
                   <Label className="text-xs">Brush Size</Label>
-                  <Slider
-                    value={[brushSize]}
-                    onValueChange={v => setBrushSize(v[0])}
-                    min={2}
-                    max={80}
-                    step={1}
-                    className="mt-2"
-                  />
+                  <Slider value={[brushSize]} onValueChange={v => setBrushSize(v[0])} min={2} max={80} step={1} className="mt-2" />
                   <span className="text-xs text-muted-foreground">{brushSize}px</span>
                 </div>
                 <div className="rounded-lg bg-muted p-3">
-                  <div
-                    className="mx-auto rounded-full bg-primary/40"
-                    style={{ width: Math.min(brushSize, 60), height: Math.min(brushSize, 60) }}
-                  />
+                  <div className="mx-auto rounded-full bg-primary/40" style={{ width: Math.min(brushSize, 60), height: Math.min(brushSize, 60) }} />
                 </div>
               </Card>
 
@@ -461,19 +443,12 @@ export default function Studio() {
                     <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
                       <Package className="mb-2 h-8 w-8 text-muted-foreground/50" />
                       <span className="text-xs text-muted-foreground">Upload product image</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={e => e.target.files?.[0] && handleProductUpload(e.target.files[0])}
-                      />
+                      <input type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && handleProductUpload(e.target.files[0])} />
                     </label>
                   ) : (
                     <div className="space-y-2">
                       <img src={productPreview} alt="Product" className="rounded-lg" />
-                      <Button variant="outline" size="sm" onClick={() => { setProductFile(null); setProductPreview(null); }}>
-                        Replace
-                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => { setProductFile(null); setProductPreview(null); }}>Replace</Button>
                     </div>
                   )}
                 </CardContent>
@@ -482,12 +457,7 @@ export default function Studio() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>Prompt</Label>
-                  <Textarea
-                    value={prompt}
-                    onChange={e => setPrompt(e.target.value)}
-                    placeholder="e.g. Place a Coca-Cola can on the table, matching the scene lighting and perspective"
-                    rows={4}
-                  />
+                  <Textarea value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="e.g. Place a Coca-Cola can on the table, matching the scene lighting and perspective" rows={4} />
                 </div>
                 <div className="space-y-2">
                   <Label>AI Model</Label>
@@ -522,7 +492,6 @@ export default function Studio() {
               <p className="text-sm text-muted-foreground">Submit your project for AI-powered product placement.</p>
             </div>
 
-            {/* Summary */}
             <Card>
               <CardContent className="p-6">
                 <div className="grid gap-4 md:grid-cols-3">
@@ -561,12 +530,8 @@ export default function Studio() {
                     <video src={resultUrl} controls className="w-full" />
                   </div>
                   <div className="flex gap-3">
-                    <Button className="gap-2">
-                      <Download className="h-4 w-4" /> Download Result
-                    </Button>
-                    <Button variant="outline" onClick={() => { setGenerating(false); setResultUrl(null); setProgress(0); }}>
-                      Generate Again
-                    </Button>
+                    <Button className="gap-2"><Download className="h-4 w-4" /> Download Result</Button>
+                    <Button variant="outline" onClick={() => { setGenerating(false); setResultUrl(null); setProgress(0); }}>Generate Again</Button>
                   </div>
                 </CardContent>
               </Card>
