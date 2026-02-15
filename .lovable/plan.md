@@ -1,23 +1,41 @@
 
-# Side-by-Side Before/After Video Comparison
 
-## What Changes
-When a video is successfully generated (Step 3), replace the current single-video result view with a side-by-side layout showing the original video on the left ("Before") and the generated video on the right ("After").
+# Fix Video Generation Failures
 
-## How It Works
-- After generation completes, both videos appear next to each other in a responsive two-column grid
-- Each video has a label ("Before" / "After") above it
-- Both videos have playback controls
-- The Download button still downloads the generated (After) video
-- On mobile, the videos stack vertically instead of side-by-side
+## Problem 1: Polling Returns 405 (Method Not Allowed)
 
-## Technical Details
+The fal.ai Queue API uses a specific URL structure:
+- **Submit** (with subpath): `https://queue.fal.run/{model_id}/{subpath}` (POST)
+- **Status**: `https://queue.fal.run/{model_id}/requests/{request_id}/status` (GET)
+- **Result**: `https://queue.fal.run/{model_id}/requests/{request_id}` (GET)
 
-**File modified:** `src/pages/Studio.tsx`
+The current code incorrectly includes the full subpath in the status/result URLs:
+```
+CURRENT (broken):
+https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit/requests/{id}/status
 
-Update the `resultVideoUrl` success block (lines 432-453) to:
+CORRECT:
+https://queue.fal.run/fal-ai/kling-video/requests/{id}/status
+```
 
-1. Replace the single `<video>` with a two-column grid (`grid grid-cols-1 md:grid-cols-2 gap-4`)
-2. Left column: "Before" label + original video using `videoUrl` (the uploaded source video)
-3. Right column: "After" label + generated video using `resultVideoUrl`
-4. Keep existing Download and "Generate Again" buttons below the grid
+The model_id is `fal-ai/kling-video`. The subpath `o3/standard/video-to-video/edit` is only used for the initial submit. Status and result endpoints use just the model_id.
+
+## Problem 2: fal.ai Cannot Download Video File
+
+The error "Failed to download the file" occurs because uploaded filenames contain spaces (e.g., `IMG_4097 2.mov`), which become `%20` in URLs. fal.ai may have trouble downloading files with encoded special characters.
+
+**Fix:** Sanitize filenames before uploading to storage by replacing spaces and special characters with underscores.
+
+## Technical Changes
+
+**File: `supabase/functions/generate-video/index.ts`**
+
+1. Separate the model_id (`fal-ai/kling-video`) from the subpath (`o3/standard/video-to-video/edit`) into constants
+2. Use only the model_id for status polling and result fetching URLs
+3. Keep the full path (model_id + subpath) only for the initial queue submit
+
+**File: `src/pages/Studio.tsx`**
+
+4. In `handleVideoUpload`, sanitize the filename before constructing the storage path -- replace spaces and special characters with underscores
+5. Apply the same sanitization in element/frontal image uploads (`handleGenerate` function)
+
