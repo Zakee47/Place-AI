@@ -436,8 +436,19 @@ export default function Studio() {
                     <Check className="h-5 w-5" />
                     <p className="font-medium">Video Generated!</p>
                   </div>
-                  <div className="overflow-hidden rounded-lg border border-border">
-                    <video src={resultVideoUrl} controls className="w-full" />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium text-muted-foreground">Before</p>
+                      <div className="overflow-hidden rounded-lg border border-border">
+                        <video src={videoUrl!} controls className="w-full" />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium text-primary">After</p>
+                      <div className="overflow-hidden rounded-lg border border-primary/30">
+                        <video src={resultVideoUrl} controls className="w-full" />
+                      </div>
+                    </div>
                   </div>
                   <div className="flex gap-3">
                     <Button asChild className="gap-2">
