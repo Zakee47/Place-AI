@@ -4,8 +4,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
+} from "@/components/ui/select";
 import {
   ArrowLeft, CheckCircle, Tag, DollarSign, FileText,
   Shield, MousePointerClick, Clock, Video,
@@ -153,7 +155,31 @@ export default function MarketplaceJobDetail() {
           <div className="space-y-6 lg:col-span-2">
             <div>
               <div className="mb-2 flex items-center gap-3">
-                <Badge variant={job.status === "open" ? "default" : "secondary"}>{job.status}</Badge>
+                <Select
+                  value={job.status}
+                  onValueChange={async (value) => {
+                    const { error } = await supabase
+                      .from("marketplace_jobs")
+                      .update({ status: value })
+                      .eq("id", job.id);
+                    if (error) {
+                      toast({ variant: "destructive", title: "Failed to update status", description: error.message });
+                    } else {
+                      setJob({ ...job, status: value });
+                      toast({ title: "Status updated", description: `Job status changed to ${value}` });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-7 w-auto gap-1.5 rounded-full border-none px-2.5 py-0.5 text-xs font-semibold data-[status=open]:bg-green-500/15 data-[status=open]:text-green-700 data-[status=in_progress]:bg-blue-500/15 data-[status=in_progress]:text-blue-700 data-[status=completed]:bg-purple-500/15 data-[status=completed]:text-purple-700 data-[status=closed]:bg-muted data-[status=closed]:text-muted-foreground" data-status={job.status}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="open">open</SelectItem>
+                    <SelectItem value="in_progress">in_progress</SelectItem>
+                    <SelectItem value="completed">completed</SelectItem>
+                    <SelectItem value="closed">closed</SelectItem>
+                  </SelectContent>
+                </Select>
                 {job.industry_category && (
                   <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
                     <Tag className="h-3.5 w-3.5" /> {job.industry_category}
