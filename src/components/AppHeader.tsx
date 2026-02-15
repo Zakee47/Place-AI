@@ -40,11 +40,11 @@ export function AppHeader() {
           PlaceAI
         </Link>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-6">
           <nav className="flex items-center gap-1">
-            <NavLink to="/dashboard">Dashboard</NavLink>
-            <NavLink to="/marketplace">Marketplace</NavLink>
-            <NavLink to="/settings">Settings</NavLink>
+            <NavLink to="/dashboard" className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeClassName="text-foreground bg-muted">Dashboard</NavLink>
+            <NavLink to="/marketplace" className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeClassName="text-foreground bg-muted">Marketplace</NavLink>
+            <NavLink to="/settings" className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" activeClassName="text-foreground bg-muted">Settings</NavLink>
           </nav>
           <Button size="sm" onClick={createProject} disabled={creating} className="gap-1.5">
             <Plus className="h-3.5 w-3.5" /> New Project
