@@ -1,25 +1,46 @@
 
 
-# Fix: Re-upload Video with Sanitized Filename
+# Fix: Retrieve Completed Videos from fal.ai
 
-## Root Cause
+## Problem
 
-The edge function code is already fixed and working (the latest logs show successful polling). However, the **video file was uploaded before the filename sanitization fix was applied**. The stored URL still contains `%20` (encoded space): `IMG_4097%202.mov`.
-
-When you try to generate, fal.ai receives this URL and fails to download it with "Failed to download the file."
+The edge function gets killed by the platform timeout before fal.ai finishes generating the video. The database record stays stuck at `processing` with no `result_url`, even though fal.ai has completed the job. Right now, generation `0e04dc07` has `fal_request_id: ece8fcaf-4572-418e-b9a2-78f61a8ea7e4` but no result.
 
 ## Solution
 
-No code changes needed. You need to **re-upload your video** in the Studio:
+Create a new backend function that checks the status of a generation on fal.ai using the stored `fal_request_id`, fetches the result if completed, and updates the database. Then add a "Check Status" button in the UI so you can retrieve completed videos.
 
-1. Go to your project in the Studio
-2. On Step 1, click "Replace Video"
-3. Upload the same video file again -- this time, the filename will be sanitized (spaces replaced with underscores)
-4. Proceed through Steps 2-3 and generate again
+## Technical Changes
 
-The sanitization fix (`IMG_4097 2.mov` becomes `IMG_4097_2.mov`) is already in place and will apply on the next upload.
+### 1. New Edge Function: `check-generation`
 
-## If the Error Persists
+**File: `supabase/functions/check-generation/index.ts`**
 
-If you still get a non-2xx error after re-uploading, there may be a deployment timing issue. I can redeploy the backend function to ensure the latest version is live.
+- Accepts a `generationId` in the request body
+- Looks up the generation record to get the `fal_request_id` from `settings`
+- Calls fal.ai status endpoint: `GET https://queue.fal.run/fal-ai/kling-video/requests/{request_id}/status`
+- If `COMPLETED`, fetches the result from `GET https://queue.fal.run/fal-ai/kling-video/requests/{request_id}`
+- Updates the `generations` table with `result_url`, `status: completed`, and `completed_at`
+- Updates the parent `projects` table status to `completed`
+- Returns the video URL
+
+### 2. Dashboard UI: Add refresh for processing projects
+
+**File: `src/pages/Dashboard.tsx`**
+
+- For project cards with `status === "processing"`, add a "Check Status" button (refresh icon)
+- Clicking it calls the `check-generation` function with the latest generation for that project
+- If the video is ready, update the card to show `completed` status
+
+### 3. Studio Step 3: Auto-check on load + manual refresh
+
+**File: `src/pages/Studio.tsx`**
+
+- When Step 3 loads and the project status is `processing`, automatically call `check-generation`
+- If the result comes back completed, display the video
+- Add a "Check Status" button for manual refresh
+
+### 4. Immediate data fix
+
+Run a one-time check for the stuck generation (`0e04dc07`) to retrieve the completed video from fal.ai and update the database.
 
