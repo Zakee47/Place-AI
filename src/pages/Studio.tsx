@@ -97,6 +97,8 @@ export default function Studio() {
       });
   }, [id]);
 
+  const sanitizeFilename = (name: string) => name.replace(/[^a-zA-Z0-9._-]/g, '_');
+
   // Video upload
   const handleVideoUpload = async (file: File) => {
     if (!id) return;
@@ -104,7 +106,8 @@ export default function Studio() {
     const localUrl = URL.createObjectURL(file);
     setVideoUrl(localUrl);
 
-    const path = `anon/${id}/${file.name}`;
+    const safeName = sanitizeFilename(file.name);
+    const path = `anon/${id}/${safeName}`;
     const { error } = await supabase.storage.from("videos").upload(path, file, { upsert: true });
     if (error) {
       toast({ variant: "destructive", title: "Upload failed", description: error.message });
@@ -148,7 +151,8 @@ export default function Studio() {
 
     // Upload element images to storage and collect URLs
     const elementUploadPromises = elementImages.map(async (img, i) => {
-      const path = `anon/${id}/element_${i}_${img.file.name}`;
+      const safeName = sanitizeFilename(img.file.name);
+      const path = `anon/${id}/element_${i}_${Date.now()}_${safeName}`;
       await supabase.storage.from("products").upload(path, img.file, { upsert: true });
       const { data } = supabase.storage.from("products").getPublicUrl(path);
       return data.publicUrl;
@@ -156,7 +160,8 @@ export default function Studio() {
 
     let frontalUrl: string | undefined;
     if (frontalImage) {
-      const path = `anon/${id}/frontal_${frontalImage.file.name}`;
+      const safeName = sanitizeFilename(frontalImage.file.name);
+      const path = `anon/${id}/frontal_${safeName}`;
       await supabase.storage.from("products").upload(path, frontalImage.file, { upsert: true });
       const { data } = supabase.storage.from("products").getPublicUrl(path);
       frontalUrl = data.publicUrl;
