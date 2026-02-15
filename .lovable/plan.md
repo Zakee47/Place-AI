@@ -1,46 +1,65 @@
 
 
-# Fix: Retrieve Completed Videos from fal.ai
+# Fix Edge Function Reliability Issues
 
-## Problem
+## Root Cause
 
-The edge function gets killed by the platform timeout before fal.ai finishes generating the video. The database record stays stuck at `processing` with no `result_url`, even though fal.ai has completed the job. Right now, generation `0e04dc07` has `fal_request_id: ece8fcaf-4572-418e-b9a2-78f61a8ea7e4` but no result.
+The Edge Function platform kills the function after ~200 seconds. Kling video generation on fal.ai typically takes 3-5+ minutes. The function gets shut down mid-poll, so the completed video URL is never saved to the database.
 
-## Solution
+The `check-generation` function exists to recover these, but additional bugs prevent it from working in all cases.
 
-Create a new backend function that checks the status of a generation on fal.ai using the stored `fal_request_id`, fetches the result if completed, and updates the database. Then add a "Check Status" button in the UI so you can retrieve completed videos.
+## Issues to Fix
+
+### 1. Timeout incorrectly marks generation as "failed" (Critical)
+
+**Current behavior (line 158-164):** When polling runs out, the code sets `status: "failed"` with "Generation timed out." But fal.ai is still processing -- the video will complete. This "failed" status prevents `check-generation` from finding and recovering the generation.
+
+**Fix:** Keep status as `"processing"` on timeout. Return a 200 response with `{ status: "processing", generationId }` so the frontend knows to use Check Status later.
+
+### 2. No error checking on critical database writes (Critical)
+
+**Current behavior (line 106-108):** The `fal_request_id` save is fire-and-forget. If this write fails, the generation becomes permanently unrecoverable -- there's no way to look it up on fal.ai.
+
+**Fix:** Check the result of the `fal_request_id` save. If it fails, return an error immediately.
+
+### 3. `result_url` can be saved as null on "completed" (High)
+
+**Current behavior (line 167):** `resultData.video?.url || null` could be null if fal.ai changes its response shape. The generation gets marked "completed" with no video to play.
+
+**Fix:** Validate that `videoResultUrl` is a non-empty string before marking as completed. If missing, mark as failed with "No video URL in response."
+
+### 4. Settings field gets overwritten instead of merged (Medium)
+
+**Current behavior (line 174):** `settings: { fal_request_id, fal_result }` replaces the entire JSON field. Any previously stored metadata is lost.
+
+**Fix:** Use spread operator to merge: `settings: { ...existingSettings, fal_request_id, fal_result }`.
+
+### 5. `check-generation` query too narrow (Medium)
+
+**Current behavior (Studio.tsx line 220):** Only queries for `status: "processing"`. Generations incorrectly marked as "failed" (from timeout) can't be recovered.
+
+**Fix:** Query the most recent generation for the project regardless of status, as long as it has a `fal_request_id`. The `check-generation` edge function already handles all statuses.
+
+### 6. Frontend doesn't handle "processing" timeout response (Medium)
+
+**Current behavior:** `handleGenerate` expects either success with a video URL or an error. After fix #1, it can also receive a 200 with `status: "processing"`.
+
+**Fix:** Handle this response by showing a message like "Generation is taking longer than expected. Use Check Status to retrieve it when ready."
 
 ## Technical Changes
 
-### 1. New Edge Function: `check-generation`
+### File: `supabase/functions/generate-video/index.ts`
 
-**File: `supabase/functions/check-generation/index.ts`**
+- **Lines 158-165 (timeout):** Instead of setting `status: "failed"`, leave as `"processing"` and return `{ status: "processing", generationId, message: "Still generating, use check-generation to retrieve" }`
+- **Lines 106-108 (fal_request_id save):** Add error checking -- if the DB write fails, log the error and return a 500
+- **Lines 167-175 (result handling):** Check `videoResultUrl` is truthy before marking completed; merge settings with spread operator
 
-- Accepts a `generationId` in the request body
-- Looks up the generation record to get the `fal_request_id` from `settings`
-- Calls fal.ai status endpoint: `GET https://queue.fal.run/fal-ai/kling-video/requests/{request_id}/status`
-- If `COMPLETED`, fetches the result from `GET https://queue.fal.run/fal-ai/kling-video/requests/{request_id}`
-- Updates the `generations` table with `result_url`, `status: completed`, and `completed_at`
-- Updates the parent `projects` table status to `completed`
-- Returns the video URL
+### File: `supabase/functions/check-generation/index.ts`
 
-### 2. Dashboard UI: Add refresh for processing projects
+- **Lines 56-62:** Allow checking generations with `status: "failed"` that have a `fal_request_id` -- these may be recoverable timeout victims
 
-**File: `src/pages/Dashboard.tsx`**
+### File: `src/pages/Studio.tsx`
 
-- For project cards with `status === "processing"`, add a "Check Status" button (refresh icon)
-- Clicking it calls the `check-generation` function with the latest generation for that project
-- If the video is ready, update the card to show `completed` status
-
-### 3. Studio Step 3: Auto-check on load + manual refresh
-
-**File: `src/pages/Studio.tsx`**
-
-- When Step 3 loads and the project status is `processing`, automatically call `check-generation`
-- If the result comes back completed, display the video
-- Add a "Check Status" button for manual refresh
-
-### 4. Immediate data fix
-
-Run a one-time check for the stuck generation (`0e04dc07`) to retrieve the completed video from fal.ai and update the database.
+- **Lines 216-222:** Remove `.eq("status", "processing")` filter so `checkGenerationStatus` can recover generations in any status
+- **Lines 190-208:** Handle `response.data.status === "processing"` from `handleGenerate` -- show a "check back later" message instead of treating as failure
 
