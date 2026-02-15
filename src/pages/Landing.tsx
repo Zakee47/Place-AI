@@ -25,6 +25,9 @@ export default function Landing() {
             PlaceAI
           </Link>
           <div className="flex items-center gap-3">
+            <Link to="/marketplace" className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
+              Marketplace
+            </Link>
             <ThemeToggle />
             <Link to="/dashboard">
               <Button size="sm">Get Started</Button>

@@ -43,6 +43,7 @@ export function AppHeader() {
         <div className="flex items-center gap-4">
           <nav className="flex items-center gap-1">
             <NavLink to="/dashboard">Dashboard</NavLink>
+            <NavLink to="/marketplace">Marketplace</NavLink>
             <NavLink to="/settings">Settings</NavLink>
           </nav>
           <Button size="sm" onClick={createProject} disabled={creating} className="gap-1.5">
