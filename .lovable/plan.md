@@ -1,65 +1,110 @@
 
 
-# Fix Project Creation and Integrate Kling Video-to-Video API
+# Add Marketplace for Advertiser Product Placement Jobs
 
-## Problem
-Creating a new project fails with a **409 foreign key error**: the `projects.user_id` column references `auth.users(id)`, but the app uses a hardcoded anonymous UUID that doesn't exist in that table. The same constraint exists on `generations.user_id`.
+## Overview
+Create a marketplace where **advertisers** post product placement job briefs, and **creators** can browse, accept, and immediately start working on them in the Studio. When a creator accepts a job, a project is auto-created with the job's product images and prompt pre-filled, taking them straight into the video upload step.
 
-## Plan
+---
 
-### 1. Database Migration: Drop Foreign Key Constraints
-Remove the foreign key constraints that link `projects.user_id` and `generations.user_id` to `auth.users(id)`. This allows the app to work without authentication.
+## Database: New `marketplace_jobs` Table
 
-```text
-ALTER TABLE public.projects DROP CONSTRAINT projects_user_id_fkey;
-ALTER TABLE public.generations DROP CONSTRAINT generations_user_id_fkey;
-```
+A new table to store advertiser job listings with all the brief details:
 
-### 2. Add FAL_KEY Secret
-The Kling O3 API is accessed through fal.ai, which requires an API key. You'll be prompted to enter your `FAL_KEY` so the edge function can call the Kling endpoint.
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | uuid (PK) | Auto-generated |
+| `user_id` | uuid | Advertiser who created the job |
+| `brand_name` | text | Brand/company name |
+| `product_name` | text | Product or service name |
+| `product_image_url` | text | Main product image (stored in `products` bucket) |
+| `additional_image_urls` | jsonb | Array of extra reference images |
+| `description` | text | Advert description / creative brief |
+| `video_topic` | text | What the video should be about |
+| `deliverables` | text | e.g. "One 60-90 second mid-roll placement" |
+| `usage_rights` | text | e.g. "30 days organic social media boosting" |
+| `call_to_action` | text | e.g. "Direct viewers to custom link" |
+| `exclusivity` | text | e.g. "No competing brands for 7 days" |
+| `industry_category` | text | e.g. "Beverages", "Tech", "Fashion" |
+| `budget` | text | Budget range or fixed amount (text for flexibility) |
+| `status` | text | `open`, `in_progress`, `completed`, `closed` (default: `open`) |
+| `accepted_by` | uuid | Creator who accepted the job (nullable) |
+| `project_id` | uuid | FK to projects table once accepted (nullable) |
+| `created_at` | timestamptz | Default now() |
+| `updated_at` | timestamptz | Default now() |
 
-### 3. Rewrite Edge Function for Kling API
-Replace the current `generate-video` edge function (which only does AI text analysis) with real video generation using the Kling O3 Edit Video endpoint:
+RLS: Public read/write (matching existing pattern since auth is not enforced).
 
-- **Endpoint**: `https://fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit`
-- Accept `projectId`, `prompt`, `videoUrl`, and `elements` (reference images for the product)
-- Submit the job to fal.ai, then poll for completion using the queue API
-- On completion, save the result video URL to the `generations` table and update project status
-- Handle errors and rate limits
+---
 
-### 4. Simplify Studio Workflow (3 Steps)
-Redesign the Studio to match the Kling API's actual inputs -- no manual masking step needed since Kling handles editing via prompt instructions:
+## New Pages and Components
 
-**Step 1 - Upload Video**: Upload original video (MP4/MOV, 3-10s, 720-2160px). Store in `videos` bucket.
+### 1. Marketplace Page (`/marketplace`)
+- Grid/list of open job cards
+- Each card shows: brand name, product image thumbnail, industry category, budget, brief summary
+- Filter by industry category and status
+- "Post a Job" button for advertisers
+- Click a job card to view full details
 
-**Step 2 - Product & Prompt**: 
-- Upload reference images for the product element (referenced as `@Element1` in prompt)
-- Optionally upload a frontal image for better character/object matching
-- Write the prompt describing what to change (e.g., "Place the product from @Element1 on the table")
+### 2. Job Detail View (`/marketplace/:jobId`)
+- Full creative brief display with all fields (deliverables, usage rights, CTA, exclusivity)
+- Product image gallery
+- "Accept Job" button for creators
+- When accepted:
+  1. Creates a new project with the job's product image and description pre-filled
+  2. Links the project to the job (`project_id`)
+  3. Updates job status to `in_progress`
+  4. Navigates creator to `/studio/:projectId` (video upload step)
 
-**Step 3 - Generate**: 
-- Call edge function with video URL, prompt, and element images
-- Show real progress with polling
-- Display result video with download option when complete
+### 3. Post Job Form (`/marketplace/new`)
+- Form with all brief fields
+- Product image upload (to `products` storage bucket)
+- Additional reference image uploads
+- Validates required fields before submission
 
-### 5. Files Changed
+---
+
+## Navigation Updates
+
+- Add "Marketplace" link to `AppHeader.tsx` nav
+- Add "Marketplace" link to the Landing page header
+
+---
+
+## Studio Integration
+
+When a project is created from a marketplace job, the Studio will:
+- Pre-fill the prompt from the job description
+- Pre-load the product reference images as element images
+- Show a banner indicating this is a marketplace job with the brand name
+- Creator only needs to upload their video and generate
+
+---
+
+## Files to Create/Modify
 
 | File | Action |
 |------|--------|
-| Database migration | Drop FK constraints on projects and generations |
-| `supabase/functions/generate-video/index.ts` | Rewrite to call Kling O3 via fal.ai queue API |
-| `src/pages/Studio.tsx` | Simplify to 3 steps; remove mask step; add element images; show result video |
+| Database migration | Create `marketplace_jobs` table with RLS |
+| `src/pages/Marketplace.tsx` | Create -- job listing grid with filters |
+| `src/pages/MarketplaceJobDetail.tsx` | Create -- full brief view + accept button |
+| `src/pages/PostJob.tsx` | Create -- advertiser job creation form |
+| `src/App.tsx` | Add routes for `/marketplace`, `/marketplace/new`, `/marketplace/:jobId` |
+| `src/components/AppHeader.tsx` | Add Marketplace nav link |
+| `src/pages/Landing.tsx` | Add Marketplace link to landing nav |
+| `src/pages/Studio.tsx` | Load pre-filled data when project is linked to a marketplace job |
 
-### Technical Details
+---
 
-**Kling API integration pattern** (queue-based for long-running video generation):
-1. POST to `https://queue.fal.run/fal-ai/kling-video/o3/standard/video-to-video/edit` to submit
-2. Poll `https://queue.fal.run/.../status/{request_id}` until complete
-3. Fetch result from `https://queue.fal.run/.../result/{request_id}`
+## Technical Details
 
-**Edge function flow:**
-1. Receive request with videoUrl, prompt, elements
-2. Submit to fal.ai queue
-3. Return the request_id immediately
-4. Client polls a separate status endpoint (or the edge function polls and updates DB)
+**Accept Job Flow:**
+1. Creator clicks "Accept Job"
+2. Insert new project with `name = brand_name + " Placement"`, `prompt` from description, `product_image_url` from job
+3. Update `marketplace_jobs` set `status = 'in_progress'`, `accepted_by = ANON_USER_ID`, `project_id = new_project_id`
+4. Navigate to `/studio/:new_project_id`
+
+**Studio pre-fill logic:**
+- On project load, check if the project has a linked marketplace job (query `marketplace_jobs` where `project_id = id`)
+- If found, display job context banner and pre-populate element images from `product_image_url` and `additional_image_urls`
 
