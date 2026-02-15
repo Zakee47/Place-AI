@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { motion } from "framer-motion";
 import { Play, Layers, Wand2, Download, ArrowRight } from "lucide-react";
+import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 
 const features = [
   { icon: Play, title: "Upload Video", desc: "Drag & drop any video clip and scrub to the perfect frame." },
@@ -64,29 +65,7 @@ export default function Landing() {
           </motion.div>
 
           {/* Mock preview */}
-          <motion.div
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.3 }}
-            className="mx-auto mt-16 max-w-5xl"
-          >
-            <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xl shadow-primary/5">
-              <div className="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-3">
-                <div className="h-3 w-3 rounded-full bg-destructive/60" />
-                <div className="h-3 w-3 rounded-full bg-warning/60" />
-                <div className="h-3 w-3 rounded-full bg-success/60" />
-                <span className="ml-2 text-xs text-muted-foreground font-mono">PlaceAI Studio</span>
-              </div>
-              <div className="aspect-video bg-gradient-to-br from-muted to-muted/50 flex items-center justify-center">
-                <div className="text-center">
-                  <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <Wand2 className="h-8 w-8" />
-                  </div>
-                  <p className="text-sm text-muted-foreground">Studio workspace preview</p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
+          <BeforeAfterSlider />
         </div>
       </section>
 
