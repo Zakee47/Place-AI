@@ -196,9 +196,19 @@ export default function Studio() {
         throw new Error(response.error.message || "Generation failed");
       }
 
-      setProgress(100);
-      setResultVideoUrl(response.data.videoUrl);
-      toast({ title: "Video generated!", description: "Your product placement video is ready." });
+      // FIX #6: Handle "processing" timeout response from edge function
+      if (response.data.status === "processing") {
+        setProgress(100);
+        setProject(prev => prev ? { ...prev, status: "processing" as const } : prev);
+        toast({
+          title: "Generation in progress",
+          description: "Taking longer than expected. Use Check Status to retrieve the video when ready.",
+        });
+      } else {
+        setProgress(100);
+        setResultVideoUrl(response.data.videoUrl);
+        toast({ title: "Video generated!", description: "Your product placement video is ready." });
+      }
     } catch (err: any) {
       console.error("Generation error:", err);
       setGenerationError(err.message || "An unexpected error occurred");
@@ -213,13 +223,17 @@ export default function Studio() {
     if (!id) return;
     setCheckingStatus(true);
     try {
+      // FIX #5: Query most recent generation regardless of status (recovers timed-out generations)
       const { data: gens } = await supabase
         .from("generations")
-        .select("id")
+        .select("id, settings")
         .eq("project_id", id)
-        .eq("status", "processing")
         .order("started_at", { ascending: false })
         .limit(1);
+
+      // Only check if the generation has a fal_request_id (otherwise nothing to check)
+      const settings = gens?.[0]?.settings as Record<string, unknown> | null;
+      if (!gens || gens.length === 0 || !settings?.fal_request_id) return;
 
       if (!gens || gens.length === 0) return;
 

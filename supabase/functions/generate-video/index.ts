@@ -102,10 +102,18 @@ serve(async (req) => {
     const requestId = submitData.request_id;
     console.log("fal.ai request_id:", requestId);
 
-    // Save request_id in generation settings
-    await supabase.from("generations").update({
+    // Save request_id in generation settings — CRITICAL: check for errors
+    const { error: saveError } = await supabase.from("generations").update({
       settings: { fal_request_id: requestId },
     }).eq("id", generation.id);
+
+    if (saveError) {
+      console.error("CRITICAL: Failed to save fal_request_id:", saveError);
+      return new Response(JSON.stringify({ error: "Failed to save generation tracking ID. The generation may still complete on fal.ai but cannot be recovered." }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // Poll for completion (max ~5 minutes)
     const maxPolls = 60;
@@ -155,23 +163,45 @@ serve(async (req) => {
       }
     }
 
+    // FIX #1: If polling timed out, keep status as "processing" (fal.ai is still working)
     if (!resultData) {
-      await supabase.from("generations").update({ status: "failed", error_message: "Generation timed out", completed_at: new Date().toISOString() }).eq("id", generation.id);
+      console.log("Polling timed out — fal.ai still processing. Keeping status as 'processing' for recovery via check-generation.");
+      return new Response(JSON.stringify({
+        status: "processing",
+        generationId: generation.id,
+        message: "Generation is taking longer than expected. Use Check Status to retrieve the video when ready.",
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // FIX #3: Validate video URL before marking as completed
+    const videoResultUrl = resultData.video?.url;
+    if (!videoResultUrl || typeof videoResultUrl !== "string") {
+      console.error("No video URL in fal.ai response:", JSON.stringify(resultData));
+      await supabase.from("generations").update({
+        status: "failed",
+        error_message: "No video URL in fal.ai response",
+        completed_at: new Date().toISOString(),
+      }).eq("id", generation.id);
       await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-      return new Response(JSON.stringify({ error: "Generation timed out after 5 minutes" }), {
+      return new Response(JSON.stringify({ error: "No video URL in response from fal.ai" }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const videoResultUrl = resultData.video?.url || null;
     console.log("Result video URL:", videoResultUrl);
+
+    // FIX #4: Merge settings with spread instead of overwriting
+    const { data: currentGen } = await supabase.from("generations").select("settings").eq("id", generation.id).single();
+    const existingSettings = (currentGen?.settings as Record<string, unknown>) || {};
 
     await supabase.from("generations").update({
       status: "completed",
       result_url: videoResultUrl,
       completed_at: new Date().toISOString(),
-      settings: { fal_request_id: requestId, fal_result: resultData },
+      settings: { ...existingSettings, fal_request_id: requestId, fal_result: resultData },
     }).eq("id", generation.id);
 
     await supabase.from("projects").update({ status: "completed" }).eq("id", projectId);
