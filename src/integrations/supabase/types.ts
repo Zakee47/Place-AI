@@ -64,6 +64,80 @@ export type Database = {
           },
         ]
       }
+      marketplace_jobs: {
+        Row: {
+          accepted_by: string | null
+          additional_image_urls: Json | null
+          brand_name: string
+          budget: string | null
+          call_to_action: string | null
+          created_at: string
+          deliverables: string | null
+          description: string
+          exclusivity: string | null
+          id: string
+          industry_category: string | null
+          product_image_url: string | null
+          product_name: string
+          project_id: string | null
+          status: string
+          updated_at: string
+          usage_rights: string | null
+          user_id: string
+          video_topic: string | null
+        }
+        Insert: {
+          accepted_by?: string | null
+          additional_image_urls?: Json | null
+          brand_name: string
+          budget?: string | null
+          call_to_action?: string | null
+          created_at?: string
+          deliverables?: string | null
+          description: string
+          exclusivity?: string | null
+          id?: string
+          industry_category?: string | null
+          product_image_url?: string | null
+          product_name: string
+          project_id?: string | null
+          status?: string
+          updated_at?: string
+          usage_rights?: string | null
+          user_id: string
+          video_topic?: string | null
+        }
+        Update: {
+          accepted_by?: string | null
+          additional_image_urls?: Json | null
+          brand_name?: string
+          budget?: string | null
+          call_to_action?: string | null
+          created_at?: string
+          deliverables?: string | null
+          description?: string
+          exclusivity?: string | null
+          id?: string
+          industry_category?: string | null
+          product_image_url?: string | null
+          product_name?: string
+          project_id?: string | null
+          status?: string
+          updated_at?: string
+          usage_rights?: string | null
+          user_id?: string
+          video_topic?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketplace_jobs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null

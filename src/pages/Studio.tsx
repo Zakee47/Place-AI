@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Upload, Package, Sparkles,
   ArrowLeft, ArrowRight,
-  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus
+  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase
 } from "lucide-react";
 
 type Project = Tables<"projects">;
@@ -49,10 +49,13 @@ export default function Studio() {
   const [resultVideoUrl, setResultVideoUrl] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
+  // Marketplace job context
+  const [marketplaceJob, setMarketplaceJob] = useState<{ brand_name: string; product_image_url: string | null; additional_image_urls: any } | null>(null);
+
   useEffect(() => {
     if (!id) return;
     supabase.from("projects").select("*").eq("id", id).single()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error || !data) {
           toast({ variant: "destructive", title: "Project not found" });
           navigate("/dashboard");
@@ -61,6 +64,35 @@ export default function Studio() {
         setProject(data);
         if (data.video_url) setVideoUrl(data.video_url);
         if (data.prompt) setPrompt(data.prompt);
+
+        // Check if this project is linked to a marketplace job
+        const { data: jobData } = await supabase
+          .from("marketplace_jobs")
+          .select("brand_name, product_image_url, additional_image_urls")
+          .eq("project_id", id)
+          .single();
+
+        if (jobData) {
+          setMarketplaceJob(jobData as any);
+          // Pre-load product images as element images
+          const urls: string[] = [];
+          if (jobData.product_image_url) urls.push(jobData.product_image_url);
+          if (Array.isArray(jobData.additional_image_urls)) {
+            urls.push(...(jobData.additional_image_urls as string[]));
+          }
+          if (urls.length > 0) {
+            const preloaded = await Promise.all(
+              urls.slice(0, 4).map(async (url) => {
+                const res = await fetch(url);
+                const blob = await res.blob();
+                const file = new File([blob], url.split("/").pop() || "image.jpg", { type: blob.type });
+                return { file, preview: url };
+              })
+            );
+            setElementImages(preloaded);
+          }
+        }
+
         setLoading(false);
       });
   }, [id]);
@@ -221,6 +253,15 @@ export default function Studio() {
       </div>
 
       <main className="container mx-auto px-4 py-6">
+        {marketplaceJob && (
+          <div className="mb-6 mx-auto max-w-4xl rounded-lg border border-primary/20 bg-primary/5 p-4 flex items-center gap-3">
+            <Briefcase className="h-5 w-5 text-primary shrink-0" />
+            <div>
+              <p className="text-sm font-medium">Marketplace Job: <span className="text-primary">{marketplaceJob.brand_name}</span></p>
+              <p className="text-xs text-muted-foreground">Upload your video and generate the product placement.</p>
+            </div>
+          </div>
+        )}
         {/* Step 1: Upload Video */}
         {step === 1 && (
           <div className="mx-auto max-w-4xl space-y-6">
