@@ -72,7 +72,7 @@ serve(async (req) => {
 
     // Check status on fal.ai
     const statusRes = await fetch(
-      `https://queue.fal.run/${FAL_MODEL_ID}/requests/${falRequestId}/status`,
+      `https://queue.fal.run/${FAL_MODEL_ID}/requests/${falRequestId}/status?logs=1`,
       { headers: { Authorization: `Key ${FAL_KEY}` } }
     );
 
@@ -89,23 +89,64 @@ serve(async (req) => {
     console.log("fal.ai status:", statusData.status);
 
     if (statusData.status === "COMPLETED") {
-      // Fetch result using base model path (no subpath)
-      const resultRes = await fetch(
-        `https://queue.fal.run/${FAL_MODEL_ID}/requests/${falRequestId}`,
-        { headers: { Authorization: `Key ${FAL_KEY}` } }
-      );
+      // Try to get result from status response directly, then response_url, then full subpath
+      let resultData = statusData.response;
 
-      if (!resultRes.ok) {
-        const errText = await resultRes.text();
-        console.error("fal.ai result fetch error:", resultRes.status, errText);
-        return new Response(JSON.stringify({ error: `Failed to fetch result from fal.ai: ${errText.slice(0, 300)}` }), {
+      if (!resultData) {
+        // Try response_url first, then full subpath
+        const urls = [
+          statusData.response_url,
+          `https://queue.fal.run/${FAL_MODEL_ID}/o3/standard/video-to-video/edit/requests/${falRequestId}`,
+        ].filter(Boolean);
+
+        for (const url of urls) {
+          try {
+            const res = await fetch(url, {
+              method: "GET",
+              headers: { Authorization: `Key ${FAL_KEY}` },
+            });
+            if (res.ok) {
+              resultData = await res.json();
+              break;
+            }
+            const errText = await res.text();
+            console.error(`fal.ai result fetch error (${url}):`, res.status, errText);
+
+            // If 422 validation error, this generation was submitted with invalid input — mark as failed
+            if (res.status === 422) {
+              let userMessage = "Generation failed due to invalid input";
+              try {
+                const errJson = JSON.parse(errText);
+                if (errJson.detail && Array.isArray(errJson.detail)) {
+                  userMessage = errJson.detail.map((d: any) => d.msg).filter(Boolean).join("; ") || userMessage;
+                }
+              } catch { /* use default */ }
+
+              await supabase.from("generations").update({
+                status: "failed",
+                error_message: userMessage,
+                completed_at: new Date().toISOString(),
+              }).eq("id", generationId);
+              await supabase.from("projects").update({ status: "failed" }).eq("id", generation.project_id);
+
+              return new Response(JSON.stringify({ status: "failed", error: userMessage }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+              });
+            }
+          } catch (fetchErr) {
+            console.error("Fetch error:", fetchErr);
+          }
+        }
+      }
+
+      if (!resultData) {
+        return new Response(JSON.stringify({ error: "Failed to retrieve result from fal.ai" }), {
           status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
 
-      const resultData = await resultRes.json();
-      const videoUrl = resultData.video?.url || null;
+      const videoUrl = resultData?.video?.url || null;
       console.log("Retrieved video URL:", videoUrl);
 
       if (!videoUrl) {
