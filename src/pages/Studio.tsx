@@ -20,6 +20,24 @@ type Project = Tables<"projects">;
 
 const ANON_USER_ID = "00000000-0000-0000-0000-000000000000";
 
+/** Map raw fal.ai error messages to user-friendly guidance */
+function mapFalError(msg: string): string {
+  const lower = msg.toLowerCase();
+  if (lower.includes("frontal_image_url") && lower.includes("reference_image_urls")) {
+    return "When using product reference images, you must also upload a frontal image. Please go back and add one.";
+  }
+  if (lower.includes("rate limit") || lower.includes("429") || lower.includes("too many requests")) {
+    return "Too many requests. Please wait a moment and try again.";
+  }
+  if (lower.includes("insufficient") || lower.includes("402") || lower.includes("payment")) {
+    return "Video service billing error. Please check your account credits.";
+  }
+  if (/^5\d{2}/.test(msg) || lower.includes("internal server error") || lower.includes("service unavailable")) {
+    return "Video service temporarily unavailable. Please try again in a few minutes.";
+  }
+  return msg;
+}
+
 const STEPS = [
   { id: 1, label: "Upload Video", icon: Upload },
   { id: 2, label: "Product & Prompt", icon: Package },
@@ -182,6 +200,14 @@ export default function Studio() {
     // Resolve the video URL (use stored public URL, not local blob)
     const resolvedVideoUrl = project?.video_url || videoUrl;
 
+    // Pre-flight validation: elements require a frontal image
+    if (elements && elements.length > 0 && !frontalUrl) {
+      setGenerating(false);
+      setGenerationError("A frontal image is required when using product reference images. Please go back and add one.");
+      toast({ variant: "destructive", title: "Missing frontal image", description: "A frontal image is required when using product reference images." });
+      return;
+    }
+
     try {
       const response = await supabase.functions.invoke("generate-video", {
         body: {
@@ -193,10 +219,12 @@ export default function Studio() {
       });
 
       if (response.error) {
-        throw new Error(response.error.message || "Generation failed");
+        // response.data contains the edge function's JSON body (with specific error)
+        const detail = response.data?.error || response.error.message || "Generation failed";
+        throw new Error(detail);
       }
 
-      // FIX #6: Handle "processing" timeout response from edge function
+      // Handle "processing" timeout response from edge function
       if (response.data.status === "processing") {
         setProgress(100);
         setProject(prev => prev ? { ...prev, status: "processing" as const } : prev);
@@ -211,8 +239,9 @@ export default function Studio() {
       }
     } catch (err: any) {
       console.error("Generation error:", err);
-      setGenerationError(err.message || "An unexpected error occurred");
-      toast({ variant: "destructive", title: "Generation failed", description: err.message });
+      const msg = mapFalError(err.message || "An unexpected error occurred");
+      setGenerationError(msg);
+      toast({ variant: "destructive", title: "Generation failed", description: msg });
     } finally {
       setGenerating(false);
     }
@@ -241,7 +270,10 @@ export default function Studio() {
         body: { generationId: gens[0].id },
       });
 
-      if (response.error) throw new Error(response.error.message);
+      if (response.error) {
+        const detail = response.data?.error || response.error.message || "Status check failed";
+        throw new Error(detail);
+      }
 
       const result = response.data;
       if (result.status === "completed" && result.videoUrl) {
@@ -249,13 +281,16 @@ export default function Studio() {
         setProject(prev => prev ? { ...prev, status: "completed" as const } : prev);
         toast({ title: "Video ready!", description: "Your generated video has been retrieved." });
       } else if (result.status === "failed") {
-        setGenerationError(result.error || "Generation failed");
+        const msg = mapFalError(result.error || "Generation failed");
+        setGenerationError(msg);
         setProject(prev => prev ? { ...prev, status: "failed" as const } : prev);
+        toast({ variant: "destructive", title: "Generation failed", description: msg });
       } else {
         toast({ title: "Still processing", description: "The video is not ready yet. Try again in a few minutes." });
       }
     } catch (err: any) {
       console.error("Check status error:", err);
+      toast({ variant: "destructive", title: "Status check failed", description: err.message });
     } finally {
       setCheckingStatus(false);
     }

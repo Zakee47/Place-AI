@@ -69,7 +69,6 @@ serve(async (req) => {
     }
 
     const FAL_MODEL_ID = "fal-ai/kling-video";
-    const FAL_SUBPATH = "o3/standard/video-to-video/edit";
 
     // Check status on fal.ai
     const statusRes = await fetch(
@@ -90,44 +89,17 @@ serve(async (req) => {
     console.log("fal.ai status:", statusData.status);
 
     if (statusData.status === "COMPLETED") {
-      // Fetch the result using the full path including subpath
+      // Fetch result using base model path (no subpath)
       const resultRes = await fetch(
-        `https://queue.fal.run/${FAL_MODEL_ID}/${FAL_SUBPATH}/requests/${falRequestId}`,
+        `https://queue.fal.run/${FAL_MODEL_ID}/requests/${falRequestId}`,
         { headers: { Authorization: `Key ${FAL_KEY}` } }
       );
 
       if (!resultRes.ok) {
         const errText = await resultRes.text();
         console.error("fal.ai result fetch error:", resultRes.status, errText);
-        // Fallback: try base model path
-        const fallbackRes = await fetch(
-          `https://queue.fal.run/${FAL_MODEL_ID}/requests/${falRequestId}`,
-          { headers: { Authorization: `Key ${FAL_KEY}` } }
-        );
-        if (!fallbackRes.ok) {
-          const fallbackErr = await fallbackRes.text();
-          console.error("fal.ai fallback result fetch error:", fallbackRes.status, fallbackErr);
-          return new Response(JSON.stringify({ error: "Failed to fetch result from fal.ai" }), {
-            status: 500,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-        const fallbackData = await fallbackRes.json();
-        const fallbackVideoUrl = fallbackData.video?.url;
-        if (!fallbackVideoUrl) {
-          return new Response(JSON.stringify({ error: "No video URL in fal.ai response" }), {
-            status: 500,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-        await supabase.from("generations").update({
-          status: "completed",
-          result_url: fallbackVideoUrl,
-          completed_at: new Date().toISOString(),
-          settings: { ...settings, fal_result: fallbackData },
-        }).eq("id", generationId);
-        await supabase.from("projects").update({ status: "completed" }).eq("id", generation.project_id);
-        return new Response(JSON.stringify({ status: "completed", videoUrl: fallbackVideoUrl }), {
+        return new Response(JSON.stringify({ error: `Failed to fetch result from fal.ai: ${errText.slice(0, 300)}` }), {
+          status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -136,7 +108,13 @@ serve(async (req) => {
       const videoUrl = resultData.video?.url || null;
       console.log("Retrieved video URL:", videoUrl);
 
-      // Update generation record
+      if (!videoUrl) {
+        return new Response(JSON.stringify({ error: "No video URL in fal.ai response" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
       await supabase.from("generations").update({
         status: "completed",
         result_url: videoUrl,
@@ -144,19 +122,16 @@ serve(async (req) => {
         settings: { ...settings, fal_result: resultData },
       }).eq("id", generationId);
 
-      // Update project status
       await supabase.from("projects").update({ status: "completed" }).eq("id", generation.project_id);
 
-      return new Response(JSON.stringify({
-        status: "completed",
-        videoUrl,
-      }), {
+      return new Response(JSON.stringify({ status: "completed", videoUrl }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
     if (statusData.status === "FAILED") {
-      const errMsg = statusData.error || "Generation failed on fal.ai";
+      const rawErr = statusData.error;
+      const errMsg = typeof rawErr === "string" ? rawErr : rawErr ? JSON.stringify(rawErr) : "Generation failed on fal.ai";
       await supabase.from("generations").update({
         status: "failed",
         error_message: errMsg,
