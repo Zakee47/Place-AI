@@ -1,86 +1,77 @@
 
 
-# Surface fal.ai Errors to Users (Revised Plan)
+# Fix Edge Function Timeout: Async Generation Pattern
 
 ## Problem
 
-fal.ai validation errors (422, 400, etc.) are swallowed by edge functions and replaced with generic messages. Users see "Generation failed" with no actionable guidance. Additionally, the `check-generation` function has a URL bug preventing result retrieval for completed jobs.
+The `generate-video` edge function polls fal.ai synchronously for up to 5 minutes inside a single HTTP request. Supabase edge functions have a wall-clock timeout (~150 seconds), so the connection drops and users see "Failed to send a request to the Edge Function" with no useful feedback.
+
+## Solution
+
+Split the workflow into two steps:
+1. **Submit** (generate-video): Submit the job to fal.ai, save the `request_id`, and return immediately
+2. **Poll** (check-generation): Frontend polls periodically using the existing check-generation function
 
 ## Changes
 
-### 1. `supabase/functions/generate-video/index.ts` -- Parse all fal.ai error responses
+### 1. `supabase/functions/generate-video/index.ts` -- Remove polling loop
 
-**Submit error handling (lines 90-98):**
-- Attempt to parse `errText` as JSON for ANY non-ok status (not just 422)
-- Extract `detail[].msg` from fal.ai's validation error format
-- Fall back to raw `errText` if JSON parsing fails
-- Save the parsed message to the generation's `error_message` field
-- Return it in the response JSON `{ error: "<specific message>" }`
+Remove the entire polling loop (lines ~120-175) and the result-handling code after it. The function should:
 
-**FAILED poll status (around line 155):**
-- `statusData.error` may be a string or object -- handle both (stringify if object)
-- Forward the readable message to the client
+- Submit to fal.ai queue (existing code, keep as-is)
+- Save the `fal_request_id` to the generation record (existing code, keep as-is)
+- Return immediately with `{ status: "processing", generationId: generation.id }` instead of waiting
 
-### 2. `supabase/functions/check-generation/index.ts` -- Fix URL and parse errors
+This reduces the function from ~5 min execution to ~2 seconds.
 
-**Fix result fetch URL (lines 93-130):**
-- Remove subpath from result fetch URL -- use `https://queue.fal.run/fal-ai/kling-video/requests/{request_id}` only
-- Remove the entire fallback block (it was needed only because the primary URL was wrong, and the fallback triggers a 422 re-submission)
-- The status check URL is already correct and stays unchanged
+Remove these sections:
+- The `maxPolls`/`pollInterval` polling loop (~lines 120-165)
+- The post-poll timeout handling (~lines 167-175)
+- The post-poll result validation and DB update (~lines 177-210)
 
-**FAILED status handling (lines 138-149):**
-- Parse `statusData.error` the same way as generate-video (handle string or object)
-- Return the specific error message to the frontend
-
-### 3. `src/pages/Studio.tsx` -- Fix error parsing and add validation
-
-**Critical fix: error response parsing (lines 195-197):**
-- `supabase.functions.invoke()` puts the edge function's JSON body in `response.data` even on 500 errors. `response.error.message` only contains a generic relay message like "Edge function returned 500"
-- Change error handling to: check `response.data?.error` first for the specific fal.ai message, then fall back to `response.error?.message`
-
+The function's response shape becomes:
 ```text
-Current (broken):
-  if (response.error) throw new Error(response.error.message)
-  // -> "Edge function returned 500: Error"
-
-Fixed:
-  if (response.error) {
-    const detail = response.data?.error || response.error.message;
-    throw new Error(detail);
-  }
-  // -> "Both frontal_image_url and reference_image_urls are required..."
+{ status: "processing", generationId: "<uuid>" }
 ```
 
-**Client-side pre-flight validation (before line 150):**
-- If `elementImages` are provided but no `frontalImage` is set, show a validation error toast immediately and return -- don't call the edge function
-- Message: "A frontal image is required when using product reference images."
+### 2. `src/pages/Studio.tsx` -- Auto-poll after submission
 
-**Error mapping for common messages:**
-- Map known fal.ai validation strings to user-friendly guidance in the catch block:
-  - Contains "frontal_image_url" and "reference_image_urls" -> "When using product reference images, you must also upload a frontal image. Please add one and try again."
-  - Contains "rate limit" or status 429 -> "Too many requests. Please wait a moment and try again."
-  - Default: show the raw error message from fal.ai
+Update `handleGenerate` to:
 
-**`checkGenerationStatus` improvements (lines 251-260):**
-- Show a toast on failure (currently just sets state silently on line 252)
-- Show a toast in the catch block too (currently just `console.error` on line 258)
+- After a successful submission response (`status: "processing"`), start automatic polling using `checkGenerationStatus()` on an interval (every 10 seconds)
+- Show a progress indicator with a message like "Video is being generated. Checking status automatically..."
+- Stop polling when status becomes "completed" or "failed"
+- Keep the manual "Check Status" button as a fallback
 
-### Error types now covered
+Implementation approach:
+- Add a `useEffect` or `useRef`-based interval that calls `checkGenerationStatus()` every 10 seconds when `project?.status === "processing"`
+- Clear the interval when status changes to "completed" or "failed"
+- Update the response handling in `handleGenerate`: since the function now always returns `{ status: "processing" }`, handle that as the normal success path (not a timeout edge case)
 
-| Error Source | Current Behavior | After Fix |
+### 3. `supabase/functions/check-generation/index.ts` -- No changes needed
+
+The recent fix already handles the result fetching correctly with the `response_url` fallback and 422 error parsing. No changes needed here.
+
+## Technical Summary
+
+```text
+generate-video/index.ts:
+  - Remove polling loop (lines ~120-210)
+  - Return immediately after fal.ai queue submission with generationId
+  - Keep error handling for submission failures (422, 400, etc.)
+
+Studio.tsx:
+  - handleGenerate: treat "processing" as normal response, start auto-polling
+  - Add polling interval (10s) when project.status === "processing"
+  - Clear interval on "completed" or "failed"
+  - Keep manual "Check Status" button
+```
+
+## What This Fixes
+
+| Scenario | Before | After |
 |---|---|---|
-| fal.ai 422 validation (missing frontal image) | "Generation failed" | "A frontal image is required when using product reference images" |
-| fal.ai 400 bad request | "fal.ai submission failed: 400" | Specific error message from fal.ai |
-| fal.ai 429 rate limit | "fal.ai submission failed: 429" | "Too many requests, try again shortly" |
-| fal.ai 402 insufficient credits | "fal.ai submission failed: 402" | Specific billing error from fal.ai |
-| fal.ai 5xx server error | "fal.ai submission failed: 500" | "Video service temporarily unavailable" |
-| fal.ai FAILED during polling | Error message forwarded | Same, but also handles structured error objects |
-| check-generation result fetch | "Failed to fetch result from fal.ai" (URL bug) | Works correctly with fixed URL |
-| check-generation FAILED status | Error shown silently | Error shown in toast with specific message |
-
-### Files changed
-
-- `supabase/functions/generate-video/index.ts` -- Parse fal.ai error JSON on submit failures, handle structured FAILED errors
-- `supabase/functions/check-generation/index.ts` -- Fix result URL (remove subpath + fallback), parse FAILED errors
-- `src/pages/Studio.tsx` -- Fix `response.data?.error` parsing, add pre-flight validation, add error mapping, add failure toasts
-
+| Normal generation (2-5 min) | Edge function times out, "Failed to send request" | Returns instantly, frontend polls every 10s |
+| Very fast generation (<2 min) | Sometimes works | Frontend picks it up on first poll |
+| fal.ai submission error (422) | Error surfaced correctly | Same (no change) |
+| User refreshes during generation | Must manually click "Check Status" | Auto-polling resumes if status is "processing" |
