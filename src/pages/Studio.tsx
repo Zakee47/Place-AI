@@ -84,6 +84,24 @@ export default function Studio() {
         if (data.video_url) setVideoUrl(data.video_url);
         if (data.prompt) setPrompt(data.prompt);
 
+        // Restore completed video from generations
+        if (data.status === "completed") {
+          const { data: gen } = await supabase
+            .from("generations")
+            .select("result_url")
+            .eq("project_id", id)
+            .eq("status", "completed")
+            .order("completed_at", { ascending: false })
+            .limit(1)
+            .single();
+          if (gen?.result_url) {
+            setResultVideoUrl(gen.result_url);
+          }
+          setStep(3);
+        } else if (data.status === "processing") {
+          setStep(3);
+        }
+
         // Check if this project is linked to a marketplace job
         const { data: jobData } = await supabase
           .from("marketplace_jobs")
