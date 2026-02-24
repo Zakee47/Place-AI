@@ -289,7 +289,45 @@ export default function Studio() {
     }
   };
 
-  // Auto-poll every 10s while project is processing
+  // Cancel generation (client-side only)
+  const cancelGeneration = async () => {
+    if (!id) return;
+    try {
+      // Find latest generation for this project
+      const { data: gens } = await supabase
+        .from("generations")
+        .select("id")
+        .eq("project_id", id)
+        .order("started_at", { ascending: false })
+        .limit(1);
+
+      if (gens && gens.length > 0) {
+        await supabase
+          .from("generations")
+          .update({
+            status: "failed" as const,
+            error_message: "Cancelled by user",
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", gens[0].id);
+      }
+
+      await supabase
+        .from("projects")
+        .update({ status: "draft" as const })
+        .eq("id", id);
+
+      setProject(prev => prev ? { ...prev, status: "draft" as const } : prev);
+      setGenerationError(null);
+      setResultVideoUrl(null);
+      toast({ title: "Generation cancelled" });
+    } catch (err: any) {
+      console.error("Cancel error:", err);
+      toast({ variant: "destructive", title: "Cancel failed", description: err.message });
+    }
+  };
+
+  // Auto-poll every 30s while project is processing
   useEffect(() => {
     if (project?.status !== "processing" || generating || resultVideoUrl) return;
 
@@ -298,7 +336,7 @@ export default function Studio() {
 
     const interval = setInterval(() => {
       checkGenerationStatus();
-    }, 10000);
+    }, 30000);
 
     return () => clearInterval(interval);
   }, [project?.status, generating, resultVideoUrl]);
@@ -570,11 +608,16 @@ export default function Studio() {
                     <div className="h-8 w-8 mx-auto animate-spin rounded-full border-4 border-primary border-t-transparent" />
                     <div className="text-center space-y-2">
                       <p className="font-medium">Video is being generated...</p>
-                      <p className="text-sm text-muted-foreground">Checking status automatically every 10 seconds.</p>
+                      <p className="text-sm text-muted-foreground">Checking status automatically every 30 seconds.</p>
                     </div>
-                    <Button variant="outline" size="sm" onClick={checkGenerationStatus} disabled={checkingStatus} className="gap-2">
-                      <RefreshCw className={`h-4 w-4 ${checkingStatus ? "animate-spin" : ""}`} /> {checkingStatus ? "Checking..." : "Check Now"}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button variant="outline" size="sm" onClick={checkGenerationStatus} disabled={checkingStatus} className="gap-2">
+                        <RefreshCw className={`h-4 w-4 ${checkingStatus ? "animate-spin" : ""}`} /> {checkingStatus ? "Checking..." : "Check Now"}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={cancelGeneration} className="gap-2 text-destructive border-destructive/50 hover:bg-destructive/10">
+                        <X className="h-4 w-4" /> Cancel Generation
+                      </Button>
+                    </div>
                   </>
                 ) : (
                   <>
