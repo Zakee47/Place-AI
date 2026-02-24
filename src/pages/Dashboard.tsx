@@ -66,6 +66,15 @@ export default function Dashboard() {
   };
 
   const deleteProject = async (projectId: string) => {
+    // Clear foreign key reference from marketplace_jobs first
+    const { error: clearError } = await supabase
+      .from("marketplace_jobs")
+      .update({ project_id: null })
+      .eq("project_id", projectId);
+    if (clearError) {
+      toast({ variant: "destructive", title: "Error", description: clearError.message });
+      return;
+    }
     const { error } = await supabase.from("projects").delete().eq("id", projectId);
     if (error) {
       toast({ variant: "destructive", title: "Error", description: error.message });
