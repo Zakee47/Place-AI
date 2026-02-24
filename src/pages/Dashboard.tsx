@@ -30,6 +30,7 @@ export default function Dashboard() {
   const { toast } = useToast();
   const [projects, setProjects] = useState<Project[]>([]);
   const [generations, setGenerations] = useState<Generation[]>([]);
+  const [resultUrlMap, setResultUrlMap] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("newest");
   const [loading, setLoading] = useState(true);
@@ -42,7 +43,33 @@ export default function Dashboard() {
         supabase.from("projects").select("*").order("updated_at", { ascending: false }),
         supabase.from("generations").select("*").order("started_at", { ascending: false }).limit(20),
       ]);
-      if (projRes.data) setProjects(projRes.data);
+      if (projRes.data) {
+        setProjects(projRes.data);
+
+        // Fetch result URLs for completed projects
+        const completedIds = projRes.data
+          .filter(p => p.status === "completed")
+          .map(p => p.id);
+
+        if (completedIds.length > 0) {
+          const { data: genData } = await supabase
+            .from("generations")
+            .select("project_id, result_url")
+            .in("project_id", completedIds)
+            .eq("status", "completed")
+            .order("completed_at", { ascending: false });
+
+          if (genData) {
+            const map: Record<string, string> = {};
+            for (const g of genData) {
+              if (g.result_url && !map[g.project_id]) {
+                map[g.project_id] = g.result_url;
+              }
+            }
+            setResultUrlMap(map);
+          }
+        }
+      }
       if (genRes.data) setGenerations(genRes.data);
       setLoading(false);
     };
@@ -204,8 +231,17 @@ export default function Dashboard() {
                     onClick={() => navigate(`/studio/${project.id}`)}
                   >
                     <CardContent className="p-0">
-                      <div className="aspect-video bg-muted/50 flex items-center justify-center" onClick={() => navigate(`/studio/${project.id}`)}>
-                        <Video className="h-8 w-8 text-muted-foreground/30" />
+                      <div className="aspect-video bg-muted/50 flex items-center justify-center">
+                        {resultUrlMap[project.id] ? (
+                          <video
+                            src={resultUrlMap[project.id]}
+                            muted
+                            className="w-full h-full object-cover"
+                            preload="metadata"
+                          />
+                        ) : (
+                          <Video className="h-8 w-8 text-muted-foreground/30" />
+                        )}
                       </div>
                       <div className="p-4">
                         <div className="mb-2 flex items-center justify-between">
