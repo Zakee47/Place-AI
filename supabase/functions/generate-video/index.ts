@@ -90,9 +90,26 @@ serve(async (req) => {
     if (!submitRes.ok) {
       const errText = await submitRes.text();
       console.error("fal.ai submit error:", submitRes.status, errText);
-      await supabase.from("generations").update({ status: "failed", error_message: `fal.ai error: ${submitRes.status}`, completed_at: new Date().toISOString() }).eq("id", generation.id);
+
+      // Parse fal.ai error response for user-friendly message
+      let userMessage = `fal.ai submission failed: ${submitRes.status}`;
+      try {
+        const errJson = JSON.parse(errText);
+        if (errJson.detail && Array.isArray(errJson.detail)) {
+          userMessage = errJson.detail.map((d: any) => d.msg).filter(Boolean).join("; ") || userMessage;
+        } else if (errJson.message) {
+          userMessage = errJson.message;
+        } else if (errJson.error) {
+          userMessage = typeof errJson.error === "string" ? errJson.error : JSON.stringify(errJson.error);
+        }
+      } catch {
+        // Not JSON, use raw text if short enough
+        if (errText.length < 500) userMessage = errText;
+      }
+
+      await supabase.from("generations").update({ status: "failed", error_message: userMessage, completed_at: new Date().toISOString() }).eq("id", generation.id);
       await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-      return new Response(JSON.stringify({ error: `fal.ai submission failed: ${submitRes.status}` }), {
+      return new Response(JSON.stringify({ error: userMessage }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -153,7 +170,8 @@ serve(async (req) => {
       }
 
       if (statusData.status === "FAILED") {
-        const errMsg = statusData.error || "Video generation failed";
+        const rawErr = statusData.error;
+        const errMsg = typeof rawErr === "string" ? rawErr : rawErr ? JSON.stringify(rawErr) : "Video generation failed";
         await supabase.from("generations").update({ status: "failed", error_message: errMsg, completed_at: new Date().toISOString() }).eq("id", generation.id);
         await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
         return new Response(JSON.stringify({ error: errMsg }), {
