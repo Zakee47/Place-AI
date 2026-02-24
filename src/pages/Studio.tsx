@@ -219,24 +219,17 @@ export default function Studio() {
       });
 
       if (response.error) {
-        // response.data contains the edge function's JSON body (with specific error)
         const detail = response.data?.error || response.error.message || "Generation failed";
         throw new Error(detail);
       }
 
-      // Handle "processing" timeout response from edge function
-      if (response.data.status === "processing") {
-        setProgress(100);
-        setProject(prev => prev ? { ...prev, status: "processing" as const } : prev);
-        toast({
-          title: "Generation in progress",
-          description: "Taking longer than expected. Use Check Status to retrieve the video when ready.",
-        });
-      } else {
-        setProgress(100);
-        setResultVideoUrl(response.data.videoUrl);
-        toast({ title: "Video generated!", description: "Your product placement video is ready." });
-      }
+      // The function now always returns { status: "processing", generationId }
+      setProgress(100);
+      setProject(prev => prev ? { ...prev, status: "processing" as const } : prev);
+      toast({
+        title: "Generation submitted",
+        description: "Video is being generated. Status will be checked automatically.",
+      });
     } catch (err: any) {
       console.error("Generation error:", err);
       const msg = mapFalError(err.message || "An unexpected error occurred");
@@ -296,12 +289,19 @@ export default function Studio() {
     }
   };
 
-  // Auto-check when entering Step 3 with a processing project
+  // Auto-poll every 10s while project is processing
   useEffect(() => {
-    if (step === 3 && project?.status === "processing" && !generating && !resultVideoUrl) {
+    if (project?.status !== "processing" || generating || resultVideoUrl) return;
+
+    // Initial check
+    checkGenerationStatus();
+
+    const interval = setInterval(() => {
       checkGenerationStatus();
-    }
-  }, [step, project?.status]);
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [project?.status, generating, resultVideoUrl]);
 
   if (loading) {
     return (
@@ -567,12 +567,13 @@ export default function Studio() {
               <div className="flex flex-col items-center gap-4 py-8">
                 {project?.status === "processing" ? (
                   <>
+                    <div className="h-8 w-8 mx-auto animate-spin rounded-full border-4 border-primary border-t-transparent" />
                     <div className="text-center space-y-2">
-                      <p className="font-medium text-muted-foreground">Generation in progress on fal.ai</p>
-                      <p className="text-sm text-muted-foreground">The video may be ready — click below to check.</p>
+                      <p className="font-medium">Video is being generated...</p>
+                      <p className="text-sm text-muted-foreground">Checking status automatically every 10 seconds.</p>
                     </div>
-                    <Button size="lg" onClick={checkGenerationStatus} disabled={checkingStatus} className="gap-2 px-8">
-                      <RefreshCw className={`h-5 w-5 ${checkingStatus ? "animate-spin" : ""}`} /> {checkingStatus ? "Checking..." : "Check Status"}
+                    <Button variant="outline" size="sm" onClick={checkGenerationStatus} disabled={checkingStatus} className="gap-2">
+                      <RefreshCw className={`h-4 w-4 ${checkingStatus ? "animate-spin" : ""}`} /> {checkingStatus ? "Checking..." : "Check Now"}
                     </Button>
                   </>
                 ) : (
