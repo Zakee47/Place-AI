@@ -132,102 +132,10 @@ serve(async (req) => {
       });
     }
 
-    // Poll for completion (max ~5 minutes)
-    const maxPolls = 60;
-    const pollInterval = 5000;
-    let resultData = null;
-
-    for (let i = 0; i < maxPolls; i++) {
-      await new Promise((r) => setTimeout(r, pollInterval));
-
-      const statusRes = await fetch(
-        `https://queue.fal.run/${FAL_MODEL_ID}/requests/${requestId}/status`,
-        {
-          headers: { Authorization: `Key ${FAL_KEY}` },
-        }
-      );
-
-      if (!statusRes.ok) {
-        console.error("Poll status error:", statusRes.status);
-        continue;
-      }
-
-      const statusData = await statusRes.json();
-      console.log(`Poll ${i + 1}: status=${statusData.status}`);
-
-      if (statusData.status === "COMPLETED") {
-        // Fetch result
-        const resultRes = await fetch(
-          `https://queue.fal.run/${FAL_MODEL_ID}/requests/${requestId}`,
-          {
-            headers: { Authorization: `Key ${FAL_KEY}` },
-          }
-        );
-        if (resultRes.ok) {
-          resultData = await resultRes.json();
-        }
-        break;
-      }
-
-      if (statusData.status === "FAILED") {
-        const rawErr = statusData.error;
-        const errMsg = typeof rawErr === "string" ? rawErr : rawErr ? JSON.stringify(rawErr) : "Video generation failed";
-        await supabase.from("generations").update({ status: "failed", error_message: errMsg, completed_at: new Date().toISOString() }).eq("id", generation.id);
-        await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-        return new Response(JSON.stringify({ error: errMsg }), {
-          status: 500,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-    }
-
-    // FIX #1: If polling timed out, keep status as "processing" (fal.ai is still working)
-    if (!resultData) {
-      console.log("Polling timed out — fal.ai still processing. Keeping status as 'processing' for recovery via check-generation.");
-      return new Response(JSON.stringify({
-        status: "processing",
-        generationId: generation.id,
-        message: "Generation is taking longer than expected. Use Check Status to retrieve the video when ready.",
-      }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // FIX #3: Validate video URL before marking as completed
-    const videoResultUrl = resultData.video?.url;
-    if (!videoResultUrl || typeof videoResultUrl !== "string") {
-      console.error("No video URL in fal.ai response:", JSON.stringify(resultData));
-      await supabase.from("generations").update({
-        status: "failed",
-        error_message: "No video URL in fal.ai response",
-        completed_at: new Date().toISOString(),
-      }).eq("id", generation.id);
-      await supabase.from("projects").update({ status: "failed" }).eq("id", projectId);
-      return new Response(JSON.stringify({ error: "No video URL in response from fal.ai" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    console.log("Result video URL:", videoResultUrl);
-
-    // FIX #4: Merge settings with spread instead of overwriting
-    const { data: currentGen } = await supabase.from("generations").select("settings").eq("id", generation.id).single();
-    const existingSettings = (currentGen?.settings as Record<string, unknown>) || {};
-
-    await supabase.from("generations").update({
-      status: "completed",
-      result_url: videoResultUrl,
-      completed_at: new Date().toISOString(),
-      settings: { ...existingSettings, fal_request_id: requestId, fal_result: resultData },
-    }).eq("id", generation.id);
-
-    await supabase.from("projects").update({ status: "completed" }).eq("id", projectId);
-
+    // Return immediately — frontend will poll via check-generation
     return new Response(JSON.stringify({
-      success: true,
+      status: "processing",
       generationId: generation.id,
-      videoUrl: videoResultUrl,
     }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
