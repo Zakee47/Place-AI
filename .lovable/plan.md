@@ -1,65 +1,86 @@
 
 
-# Fix Edge Function Reliability Issues
+# Surface fal.ai Errors to Users (Revised Plan)
 
-## Root Cause
+## Problem
 
-The Edge Function platform kills the function after ~200 seconds. Kling video generation on fal.ai typically takes 3-5+ minutes. The function gets shut down mid-poll, so the completed video URL is never saved to the database.
+fal.ai validation errors (422, 400, etc.) are swallowed by edge functions and replaced with generic messages. Users see "Generation failed" with no actionable guidance. Additionally, the `check-generation` function has a URL bug preventing result retrieval for completed jobs.
 
-The `check-generation` function exists to recover these, but additional bugs prevent it from working in all cases.
+## Changes
 
-## Issues to Fix
+### 1. `supabase/functions/generate-video/index.ts` -- Parse all fal.ai error responses
 
-### 1. Timeout incorrectly marks generation as "failed" (Critical)
+**Submit error handling (lines 90-98):**
+- Attempt to parse `errText` as JSON for ANY non-ok status (not just 422)
+- Extract `detail[].msg` from fal.ai's validation error format
+- Fall back to raw `errText` if JSON parsing fails
+- Save the parsed message to the generation's `error_message` field
+- Return it in the response JSON `{ error: "<specific message>" }`
 
-**Current behavior (line 158-164):** When polling runs out, the code sets `status: "failed"` with "Generation timed out." But fal.ai is still processing -- the video will complete. This "failed" status prevents `check-generation` from finding and recovering the generation.
+**FAILED poll status (around line 155):**
+- `statusData.error` may be a string or object -- handle both (stringify if object)
+- Forward the readable message to the client
 
-**Fix:** Keep status as `"processing"` on timeout. Return a 200 response with `{ status: "processing", generationId }` so the frontend knows to use Check Status later.
+### 2. `supabase/functions/check-generation/index.ts` -- Fix URL and parse errors
 
-### 2. No error checking on critical database writes (Critical)
+**Fix result fetch URL (lines 93-130):**
+- Remove subpath from result fetch URL -- use `https://queue.fal.run/fal-ai/kling-video/requests/{request_id}` only
+- Remove the entire fallback block (it was needed only because the primary URL was wrong, and the fallback triggers a 422 re-submission)
+- The status check URL is already correct and stays unchanged
 
-**Current behavior (line 106-108):** The `fal_request_id` save is fire-and-forget. If this write fails, the generation becomes permanently unrecoverable -- there's no way to look it up on fal.ai.
+**FAILED status handling (lines 138-149):**
+- Parse `statusData.error` the same way as generate-video (handle string or object)
+- Return the specific error message to the frontend
 
-**Fix:** Check the result of the `fal_request_id` save. If it fails, return an error immediately.
+### 3. `src/pages/Studio.tsx` -- Fix error parsing and add validation
 
-### 3. `result_url` can be saved as null on "completed" (High)
+**Critical fix: error response parsing (lines 195-197):**
+- `supabase.functions.invoke()` puts the edge function's JSON body in `response.data` even on 500 errors. `response.error.message` only contains a generic relay message like "Edge function returned 500"
+- Change error handling to: check `response.data?.error` first for the specific fal.ai message, then fall back to `response.error?.message`
 
-**Current behavior (line 167):** `resultData.video?.url || null` could be null if fal.ai changes its response shape. The generation gets marked "completed" with no video to play.
+```text
+Current (broken):
+  if (response.error) throw new Error(response.error.message)
+  // -> "Edge function returned 500: Error"
 
-**Fix:** Validate that `videoResultUrl` is a non-empty string before marking as completed. If missing, mark as failed with "No video URL in response."
+Fixed:
+  if (response.error) {
+    const detail = response.data?.error || response.error.message;
+    throw new Error(detail);
+  }
+  // -> "Both frontal_image_url and reference_image_urls are required..."
+```
 
-### 4. Settings field gets overwritten instead of merged (Medium)
+**Client-side pre-flight validation (before line 150):**
+- If `elementImages` are provided but no `frontalImage` is set, show a validation error toast immediately and return -- don't call the edge function
+- Message: "A frontal image is required when using product reference images."
 
-**Current behavior (line 174):** `settings: { fal_request_id, fal_result }` replaces the entire JSON field. Any previously stored metadata is lost.
+**Error mapping for common messages:**
+- Map known fal.ai validation strings to user-friendly guidance in the catch block:
+  - Contains "frontal_image_url" and "reference_image_urls" -> "When using product reference images, you must also upload a frontal image. Please add one and try again."
+  - Contains "rate limit" or status 429 -> "Too many requests. Please wait a moment and try again."
+  - Default: show the raw error message from fal.ai
 
-**Fix:** Use spread operator to merge: `settings: { ...existingSettings, fal_request_id, fal_result }`.
+**`checkGenerationStatus` improvements (lines 251-260):**
+- Show a toast on failure (currently just sets state silently on line 252)
+- Show a toast in the catch block too (currently just `console.error` on line 258)
 
-### 5. `check-generation` query too narrow (Medium)
+### Error types now covered
 
-**Current behavior (Studio.tsx line 220):** Only queries for `status: "processing"`. Generations incorrectly marked as "failed" (from timeout) can't be recovered.
+| Error Source | Current Behavior | After Fix |
+|---|---|---|
+| fal.ai 422 validation (missing frontal image) | "Generation failed" | "A frontal image is required when using product reference images" |
+| fal.ai 400 bad request | "fal.ai submission failed: 400" | Specific error message from fal.ai |
+| fal.ai 429 rate limit | "fal.ai submission failed: 429" | "Too many requests, try again shortly" |
+| fal.ai 402 insufficient credits | "fal.ai submission failed: 402" | Specific billing error from fal.ai |
+| fal.ai 5xx server error | "fal.ai submission failed: 500" | "Video service temporarily unavailable" |
+| fal.ai FAILED during polling | Error message forwarded | Same, but also handles structured error objects |
+| check-generation result fetch | "Failed to fetch result from fal.ai" (URL bug) | Works correctly with fixed URL |
+| check-generation FAILED status | Error shown silently | Error shown in toast with specific message |
 
-**Fix:** Query the most recent generation for the project regardless of status, as long as it has a `fal_request_id`. The `check-generation` edge function already handles all statuses.
+### Files changed
 
-### 6. Frontend doesn't handle "processing" timeout response (Medium)
-
-**Current behavior:** `handleGenerate` expects either success with a video URL or an error. After fix #1, it can also receive a 200 with `status: "processing"`.
-
-**Fix:** Handle this response by showing a message like "Generation is taking longer than expected. Use Check Status to retrieve it when ready."
-
-## Technical Changes
-
-### File: `supabase/functions/generate-video/index.ts`
-
-- **Lines 158-165 (timeout):** Instead of setting `status: "failed"`, leave as `"processing"` and return `{ status: "processing", generationId, message: "Still generating, use check-generation to retrieve" }`
-- **Lines 106-108 (fal_request_id save):** Add error checking -- if the DB write fails, log the error and return a 500
-- **Lines 167-175 (result handling):** Check `videoResultUrl` is truthy before marking completed; merge settings with spread operator
-
-### File: `supabase/functions/check-generation/index.ts`
-
-- **Lines 56-62:** Allow checking generations with `status: "failed"` that have a `fal_request_id` -- these may be recoverable timeout victims
-
-### File: `src/pages/Studio.tsx`
-
-- **Lines 216-222:** Remove `.eq("status", "processing")` filter so `checkGenerationStatus` can recover generations in any status
-- **Lines 190-208:** Handle `response.data.status === "processing"` from `handleGenerate` -- show a "check back later" message instead of treating as failure
+- `supabase/functions/generate-video/index.ts` -- Parse fal.ai error JSON on submit failures, handle structured FAILED errors
+- `supabase/functions/check-generation/index.ts` -- Fix result URL (remove subpath + fallback), parse FAILED errors
+- `src/pages/Studio.tsx` -- Fix `response.data?.error` parsing, add pre-flight validation, add error mapping, add failure toasts
 
