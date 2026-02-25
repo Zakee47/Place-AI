@@ -26,7 +26,7 @@ export function AppHeader() {
       toast({ variant: "destructive", title: "Error", description: error.message });
       setCreating(false);
     } else if (data) {
-      navigate(`/studio/${data.id}`);
+      navigate(`/project/${data.id}/workflow`);
     }
   };
 

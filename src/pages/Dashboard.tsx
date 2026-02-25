@@ -88,7 +88,7 @@ export default function Dashboard() {
       toast({ variant: "destructive", title: "Error", description: error.message });
       setCreating(false);
     } else if (data) {
-      navigate(`/studio/${data.id}`);
+      navigate(`/project/${data.id}/workflow`);
     }
   };
 
@@ -228,7 +228,7 @@ export default function Dashboard() {
                   <Card
                     key={project.id}
                     className="cursor-pointer transition-shadow hover:shadow-lg hover:shadow-primary/5"
-                    onClick={() => navigate(`/studio/${project.id}`)}
+                    onClick={() => navigate((project as any).workflow ? `/studio/${project.id}` : `/project/${project.id}/workflow`)}
                   >
                     <CardContent className="p-0">
                       <div className="aspect-video bg-muted/50 flex items-center justify-center">
