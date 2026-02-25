@@ -17,9 +17,14 @@ export function AppHeader() {
   const createProject = async () => {
     if (creating) return;
     setCreating(true);
+    const { count } = await supabase
+      .from("projects")
+      .select("id", { count: "exact", head: true })
+      .like("name", "Untitled Project%");
+    const nextNum = (count || 0) + 1;
     const { data, error } = await supabase
       .from("projects")
-      .insert({ user_id: ANON_USER_ID, name: "Untitled Project" })
+      .insert({ user_id: ANON_USER_ID, name: `Untitled Project ${nextNum}` })
       .select()
       .single();
     if (error) {

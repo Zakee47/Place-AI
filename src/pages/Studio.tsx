@@ -51,6 +51,7 @@ export default function Studio() {
   const [project, setProject] = useState<Project | null>(null);
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
+  const originalName = useRef("");
 
   // Step 1: Video
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -87,6 +88,7 @@ export default function Studio() {
         }
 
         setProject(data);
+        originalName.current = data.name;
         if (data.video_url) setVideoUrl(data.video_url);
         if (data.prompt) setPrompt(data.prompt);
 
@@ -388,9 +390,24 @@ export default function Studio() {
           </Button>
           <Input
             value={project?.name || ""}
-            onChange={async e => {
+            onChange={e => {
               setProject(prev => prev ? { ...prev, name: e.target.value } : prev);
-              await supabase.from("projects").update({ name: e.target.value }).eq("id", id!);
+            }}
+            onFocus={e => {
+              if (/^Untitled Project\s*\d*$/.test(e.target.value)) {
+                e.target.select();
+              }
+            }}
+            onBlur={async () => {
+              const trimmed = (project?.name || "").trim();
+              if (!trimmed) {
+                setProject(prev => prev ? { ...prev, name: originalName.current } : prev);
+                await supabase.from("projects").update({ name: originalName.current }).eq("id", id!);
+              } else if (trimmed !== originalName.current) {
+                originalName.current = trimmed;
+                setProject(prev => prev ? { ...prev, name: trimmed } : prev);
+                await supabase.from("projects").update({ name: trimmed }).eq("id", id!);
+              }
             }}
             className="max-w-xs border-none bg-transparent text-base font-medium focus-visible:ring-0"
           />
