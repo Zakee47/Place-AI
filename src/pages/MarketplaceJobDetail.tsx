@@ -96,7 +96,7 @@ export default function MarketplaceJobDetail() {
       .eq("id", job.id);
 
     toast({ title: "Job accepted!", description: "Your project has been created. Upload your video to get started." });
-    navigate(`/studio/${project.id}`);
+    navigate(`/project/${project.id}/workflow`);
   };
 
   const additionalImages: string[] = Array.isArray(job?.additional_image_urls)

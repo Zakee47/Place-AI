@@ -80,6 +80,12 @@ export default function Studio() {
           navigate("/dashboard");
           return;
         }
+        // Guard: redirect to workflow selection if not chosen yet
+        if (!(data as any).workflow) {
+          navigate(`/project/${id}/workflow`, { replace: true });
+          return;
+        }
+
         setProject(data);
         if (data.video_url) setVideoUrl(data.video_url);
         if (data.prompt) setPrompt(data.prompt);
