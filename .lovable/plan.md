@@ -1,96 +1,70 @@
 
 
-# Two-Workflow System: Video Clip vs Video Editor
+# Inline Project Renaming with Auto-Numbered Untitled Projects
 
 ## Overview
 
-When a user creates a new project (from Dashboard or Marketplace), they will first see a **workflow selection screen** before entering the Studio. This screen presents two options:
-
-1. **Video Clip** -- The existing 3-step workflow (upload short clip, add product/prompt, generate)
-2. **Video Editor** -- A full video editor for longer videos (coming soon, disabled)
+Three changes:
+1. Auto-number new projects ("Untitled Project 1", "Untitled Project 2", etc.)
+2. In the Studio name input, clicking it clears the text if it still matches the default "Untitled Project N" pattern, making it easy to rename
+3. If the user clicks away without typing anything, revert to the original name
 
 ## Changes
 
-### 1. Add `workflow` column to the `projects` table
+### 1. `src/pages/Dashboard.tsx` and `src/components/AppHeader.tsx` -- Auto-numbered project names
 
-A new nullable text column `workflow` on the `projects` table to persist the user's choice. Values: `"clip"` or `"editor"` (null = not yet chosen).
+Before inserting a new project, query the count of existing projects with names matching "Untitled Project%" to determine the next number.
 
-```sql
-ALTER TABLE public.projects ADD COLUMN workflow text;
+```typescript
+// Get next number
+const { count } = await supabase
+  .from("projects")
+  .select("id", { count: "exact", head: true })
+  .like("name", "Untitled Project%");
+const nextNum = (count || 0) + 1;
+// Insert with name: `Untitled Project ${nextNum}`
 ```
 
-### 2. Create a new Workflow Selection page: `src/pages/WorkflowSelect.tsx`
+Apply this in both `Dashboard.tsx` `createProject` and `AppHeader.tsx` `createProject`.
 
-A simple page shown after project creation but before the Studio. It displays:
+### 2. `src/pages/Studio.tsx` -- Click-to-clear and revert behavior
 
-- Project name at the top
-- Two large cards side by side:
-  - **Video Clip**: Icon, title, description ("Upload a short 3-10s clip and generate AI product placement"). Clickable, navigates to `/studio/{id}`.
-  - **Video Editor**: Icon, title, description ("Edit your full-length video with a timeline editor"). Disabled with a "Coming Soon" badge overlay.
+Replace the simple `<Input>` for the project name (lines 389-396) with a controlled input that:
 
-When the user clicks "Video Clip":
-- Updates `projects.workflow` to `"clip"`
-- Navigates to `/studio/{id}`
+- Stores the "original name" in a ref when the component loads
+- On `onFocus`: if the current name matches `/^Untitled Project\s*\d*$/`, select all text (clear the field to empty)
+- On `onBlur`: if the field is empty, revert to the original name and save it back
+- On `onChange`: update local state only (debounce the DB save or save on blur)
+- Save to DB on blur instead of on every keystroke (current behavior fires a DB update per character)
 
-### 3. Update routing in `src/App.tsx`
+```typescript
+const originalName = useRef(project?.name || "");
 
-Add a new route:
-```
-/project/:id/workflow -> WorkflowSelect
-```
+// onFocus handler
+const handleNameFocus = (e) => {
+  if (/^Untitled Project\s*\d*$/.test(e.target.value)) {
+    e.target.select(); // select all so typing replaces it
+  }
+};
 
-### 4. Update `src/pages/Dashboard.tsx` -- New Project flow
-
-Change `createProject` to navigate to `/project/{id}/workflow` instead of `/studio/{id}` so the user picks a workflow first.
-
-When clicking an **existing** project card:
-- If `project.workflow` is set (e.g. `"clip"`), navigate directly to `/studio/{id}` (current behavior)
-- If `project.workflow` is null, navigate to `/project/{id}/workflow` (pick workflow first)
-
-### 5. Update `src/pages/MarketplaceJobDetail.tsx` -- Accept Job flow
-
-Change `acceptJob` to navigate to `/project/{id}/workflow` instead of `/studio/{id}`, so marketplace jobs also go through workflow selection.
-
-### 6. Update `src/pages/Studio.tsx` -- Guard for workflow
-
-Add a check at the top: if the loaded project has no `workflow` set, redirect to `/project/{id}/workflow`. This prevents users from landing in the Studio without choosing a workflow.
-
-### 7. Update Supabase types
-
-The types file updates automatically after the migration. The code will cast/handle the new column.
-
-## Workflow Selection UI Layout
-
-```text
-+--------------------------------------------------+
-|  AppHeader                                       |
-+--------------------------------------------------+
-|                                                  |
-|  "Choose Your Workflow"                          |
-|  "How would you like to work on this project?"   |
-|                                                  |
-|  +---------------------+  +---------------------+|
-|  |  [Film icon]        |  |  [Scissors icon]    ||
-|  |                     |  |                     ||
-|  |  Video Clip         |  |  Video Editor       ||
-|  |                     |  |                     ||
-|  |  Upload a short     |  |  Edit your full     ||
-|  |  3-10s clip and     |  |  length video with  ||
-|  |  generate AI        |  |  a timeline editor  ||
-|  |  product placement  |  |                     ||
-|  |                     |  |  [Coming Soon badge] ||
-|  |  [Get Started ->]   |  |  (disabled/grayed)  ||
-|  +---------------------+  +---------------------+|
-|                                                  |
-+--------------------------------------------------+
+// onBlur handler
+const handleNameBlur = async () => {
+  const trimmed = (project?.name || "").trim();
+  if (!trimmed) {
+    // Revert to original
+    setProject(prev => prev ? { ...prev, name: originalName.current } : prev);
+    await supabase.from("projects").update({ name: originalName.current }).eq("id", id!);
+  } else if (trimmed !== originalName.current) {
+    // Save new name
+    originalName.current = trimmed;
+    await supabase.from("projects").update({ name: trimmed }).eq("id", id!);
+  }
+};
 ```
 
-## Files Changed
+### Files changed
 
-- **Migration**: Add `workflow` column to `projects`
-- **New file**: `src/pages/WorkflowSelect.tsx` -- workflow selection page
-- **`src/App.tsx`** -- add `/project/:id/workflow` route
-- **`src/pages/Dashboard.tsx`** -- route new projects to workflow select; route existing projects based on `workflow` value
-- **`src/pages/MarketplaceJobDetail.tsx`** -- route accepted jobs to workflow select
-- **`src/pages/Studio.tsx`** -- redirect to workflow select if `workflow` is not set
+- **`src/pages/Dashboard.tsx`** -- Auto-number new project names
+- **`src/components/AppHeader.tsx`** -- Auto-number new project names
+- **`src/pages/Studio.tsx`** -- Click-to-clear "Untitled Project N", revert on empty blur, save on blur instead of per keystroke
 
