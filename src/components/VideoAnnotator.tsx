@@ -159,7 +159,7 @@ export function VideoAnnotator({ videoUrl, onAnnotationChange }: VideoAnnotatorP
 
     ctx.strokeStyle = "hsl(var(--primary))";
     ctx.lineWidth = 2;
-    ctx.fillStyle = "hsla(var(--primary), 0.2)";
+    ctx.fillStyle = "hsla(var(--primary), 0.5)";
 
     if (annotation.type === "box") {
       const x = annotation.x * canvas.width;
@@ -312,7 +312,7 @@ export function VideoAnnotator({ videoUrl, onAnnotationChange }: VideoAnnotatorP
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "hsl(var(--primary))";
     ctx.lineWidth = 2;
-    ctx.fillStyle = "hsla(var(--primary), 0.2)";
+    ctx.fillStyle = "hsla(var(--primary), 0.5)";
 
     if (mode === "box" && startPoint.current) {
       const sx = startPoint.current.x * canvas.width;
