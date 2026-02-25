@@ -1,132 +1,41 @@
 
+Goal: fix the annotation overlay so it is truly translucent (not black) and users can clearly see the video behind it.
 
-# Enhanced Video Annotator: Translucency, Corner Handles, and Undo/Redo
+What I found:
+- The current canvas colors use strings like `hsla(var(--primary), 0.5)` and `hsl(var(--primary))`.
+- On `<canvas>`, CSS variable syntax inside color strings is not reliably resolved, so the browser falls back to default black fill/stroke.
+- That’s why your 50% opacity update still appears as a dark/black overlay.
 
-## Overview
+Implementation plan:
 
-Upgrade the VideoAnnotator with three improvements:
-1. Translucent fill on shapes while drawing and after completion (so the video underneath remains visible)
-2. Draggable corner handles on finished shapes for adjustment
-3. Undo/Redo history stack
+1) Replace canvas color assignment with resolved theme colors
+- In `src/components/VideoAnnotator.tsx`, add a small helper that reads `--primary` from `getComputedStyle(document.documentElement)`.
+- Build explicit canvas-safe color strings from that value:
+  - Stroke: `hsl(<resolved-primary>)`
+  - Fill: `hsl(<resolved-primary> / 0.5)` (50% opacity)
+- Add a fallback color if `--primary` is unavailable (to avoid black fallback).
 
-## Changes (all in `src/components/VideoAnnotator.tsx`)
+2) Apply the resolved colors everywhere annotation is rendered
+- In `redraw()` (finalized shape drawing), replace:
+  - `ctx.strokeStyle = "hsl(var(--primary))"`
+  - `ctx.fillStyle = "hsla(var(--primary), 0.5)"`
+- In `handleMouseMove()` (live drawing preview), apply the same resolved stroke/fill.
+- For corner handles, also replace `hsl(var(--primary))` with the resolved solid primary color so handle color stays consistent with shape color.
 
-### 1. Translucent Shapes
+3) Keep opacity exactly at 50%
+- Ensure both box and freehand overlays use the same fill alpha (`0.5`) so behavior matches your request and is visually consistent.
 
-The current fill is already `hsla(var(--primary), 0.15)` which provides some translucency. We will increase visibility slightly while keeping it see-through, and ensure the freehand preview also fills translucently (currently it only strokes during drawing). We'll use `rgba` with a consistent ~20% opacity fill and a dashed or solid 2px border.
+4) Preserve existing behavior (no functional regressions)
+- Keep current drawing modes (box/freehand), corner-adjustment logic, and undo/redo history unchanged.
+- This change is strictly about fixing color parsing and visibility.
 
-### 2. Draggable Corner Handles
+5) Validation checklist after implementation
+- Draw box annotation: background video remains clearly visible through fill.
+- Draw freehand annotation: same 50% translucent behavior.
+- Drag corners: updated shape remains translucent while moving.
+- Undo/redo: restored states render with correct translucent fill.
+- Verify in both light and dark themes to ensure theme color is applied correctly.
 
-After a shape is finalized, render small circular handles at:
-- **Box**: 4 corners + 4 edge midpoints (8 handles total, or just 4 corners for simplicity)
-- **Freehand**: The bounding box corners (4 handles)
-
-**Interaction model:**
-- Add a new interaction state: `draggingHandle` (which handle index is being dragged)
-- On `mouseDown`, first check if the click is near a handle (within ~8px threshold). If so, enter handle-drag mode instead of starting a new drawing
-- On `mouseMove` while dragging a handle, update the annotation coordinates accordingly:
-  - For box: adjust x/y/width/height based on which corner is moving
-  - For freehand bounding box: scale all points proportionally
-- On `mouseUp`, finalize the adjusted annotation and push to history
-- Handles are drawn as small filled circles (6px radius) with the primary color
-
-### 3. Undo/Redo
-
-- Add a `history` state: `useState<AnnotationData[]>([])` -- stack of past annotations
-- Add a `historyIndex` state: `useState<number>(-1)` -- current position in history
-- Every time an annotation is created or adjusted, push it onto the history stack (truncating any future entries if we've undone)
-- Undo: decrement index, restore that annotation (or null if index = -1)
-- Redo: increment index, restore that annotation
-- Add Undo/Redo buttons with `Undo2` and `Redo2` icons from lucide-react
-- Keyboard shortcuts: Ctrl+Z for undo, Ctrl+Shift+Z for redo
-
-### Implementation Details
-
-**New state variables:**
-```
-const [history, setHistory] = useState<(AnnotationData | null)[]>([]);
-const [historyIndex, setHistoryIndex] = useState(-1);
-const [draggingHandle, setDraggingHandle] = useState<number | null>(null);
-```
-
-**Handle hit detection:**
-```
-const HANDLE_RADIUS = 8; // pixels
-const getHandlePositions = (ann, canvas) => {
-  // For box: return 4 corner positions [{x, y}, ...]
-  // For freehand: return bounding box 4 corners
-};
-const hitTestHandles = (coords, handles) => {
-  // Return index of handle within HANDLE_RADIUS, or -1
-};
-```
-
-**Modified mouseDown flow:**
-1. If annotation exists, check if click is on a handle -> start dragging
-2. Otherwise, start new drawing as before
-
-**Modified mouseMove flow:**
-1. If `draggingHandle !== null`, update annotation based on handle movement
-2. If `drawing`, existing draw logic
-3. Otherwise, check handle hover to change cursor
-
-**pushToHistory helper:**
-```
-const pushToHistory = (ann: AnnotationData | null) => {
-  setHistory(prev => [...prev.slice(0, historyIndex + 1), ann]);
-  setHistoryIndex(prev => prev + 1);
-  setAnnotation(ann);
-  onAnnotationChange(ann);
-};
-```
-
-**Undo/Redo handlers:**
-```
-const undo = () => {
-  if (historyIndex < 0) return;
-  const newIndex = historyIndex - 1;
-  setHistoryIndex(newIndex);
-  const ann = newIndex >= 0 ? history[newIndex] : null;
-  setAnnotation(ann);
-  onAnnotationChange(ann);
-};
-const redo = () => {
-  if (historyIndex >= history.length - 1) return;
-  const newIndex = historyIndex + 1;
-  setHistoryIndex(newIndex);
-  setAnnotation(history[newIndex]);
-  onAnnotationChange(history[newIndex]);
-};
-```
-
-**Updated toolbar:**
-```
-[Box] [Draw] | [Undo] [Redo] | [Clear]   "Box: 30%, 50%"
-```
-
-### Drawing the handles in `redraw()`
-
-After drawing the annotation shape, if not currently in drawing mode, render handles:
-```
-// Draw small circles at each corner
-ctx.fillStyle = "hsl(var(--primary))";
-ctx.strokeStyle = "white";
-ctx.lineWidth = 2;
-for (const handle of handles) {
-  ctx.beginPath();
-  ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-}
-```
-
-### Cursor changes
-
-- Default: crosshair (for drawing)
-- Over a handle: `grab` cursor
-- Dragging a handle: `grabbing` cursor
-
-## Files Changed
-
-- **`src/components/VideoAnnotator.tsx`** -- All changes are in this single file
-
+Technical note:
+- Root cause is canvas color parsing with unresolved CSS custom property syntax.
+- Resolving the CSS variable first and passing plain `hsl(...)` strings to canvas is the reliable fix.
