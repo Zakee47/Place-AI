@@ -1,146 +1,132 @@
 
 
-# Video Annotation for Product Placement
+# Enhanced Video Annotator: Translucency, Corner Handles, and Undo/Redo
 
 ## Overview
 
-Add an interactive annotation layer on top of the uploaded video in Step 2, allowing users to mark where they want the product placed. The annotation data feeds into an AI agent that auto-generates or refines prompts following model-specific rules (e.g., Kling's `@Element1` / `@Video1` syntax). Users can also manually edit the prompt.
+Upgrade the VideoAnnotator with three improvements:
+1. Translucent fill on shapes while drawing and after completion (so the video underneath remains visible)
+2. Draggable corner handles on finished shapes for adjustment
+3. Undo/Redo history stack
 
-## How It Works
+## Changes (all in `src/components/VideoAnnotator.tsx`)
 
-1. In Step 2, the uploaded video is displayed with a canvas overlay
-2. User draws on the video using one of two tools:
-   - **Selection Box**: Click and drag to draw a rectangle over the placement area
-   - **Freehand**: Draw freely to outline the placement region
-3. Annotations can be cleared and redrawn
-4. A "Generate Prompt with AI" button sends the annotation data (bounding box coordinates or path points, normalized 0-1) plus the video context to a backend function
-5. The backend function calls Lovable AI to produce a model-appropriate prompt (e.g., "Place the product from @Element1 on the table at the marked region, matching scene lighting. Use @Video1 as the base video.")
-6. The AI-generated prompt populates the prompt textarea; the user can edit it further
-7. Users can still skip annotation entirely and write prompts manually
+### 1. Translucent Shapes
 
-## UI Layout for Step 2
+The current fill is already `hsla(var(--primary), 0.15)` which provides some translucency. We will increase visibility slightly while keeping it see-through, and ensure the freehand preview also fills translucently (currently it only strokes during drawing). We'll use `rgba` with a consistent ~20% opacity fill and a dashed or solid 2px border.
 
-```text
-+-----------------------------------------------+
-| Product & Prompt                              |
-| Upload reference images and annotate video    |
-+-----------------------------------------------+
-|                                               |
-|  +-------------------+  +-------------------+ |
-|  | Video Preview      |  | Reference Images  | |
-|  | with Canvas        |  | (Element)         | |
-|  | Overlay            |  |                   | |
-|  |  [annotation here] |  | [img] [img] [+]  | |
-|  |                    |  |                   | |
-|  +-------------------+  | Frontal Image     | |
-|  | [Box] [Draw] [Clear] | [img or upload]   | |
-|  +-------------------+  +-------------------+ |
-|                                               |
-|  Prompt                                       |
-|  +------------------------------------------+ |
-|  | [textarea with prompt]                    | |
-|  +------------------------------------------+ |
-|  [Generate Prompt with AI]                    |
-|  "Use @Element1 for product, @Video1 for vid" |
-|                                               |
-|  [Back]                        [Next: Generate]|
-+-----------------------------------------------+
+### 2. Draggable Corner Handles
+
+After a shape is finalized, render small circular handles at:
+- **Box**: 4 corners + 4 edge midpoints (8 handles total, or just 4 corners for simplicity)
+- **Freehand**: The bounding box corners (4 handles)
+
+**Interaction model:**
+- Add a new interaction state: `draggingHandle` (which handle index is being dragged)
+- On `mouseDown`, first check if the click is near a handle (within ~8px threshold). If so, enter handle-drag mode instead of starting a new drawing
+- On `mouseMove` while dragging a handle, update the annotation coordinates accordingly:
+  - For box: adjust x/y/width/height based on which corner is moving
+  - For freehand bounding box: scale all points proportionally
+- On `mouseUp`, finalize the adjusted annotation and push to history
+- Handles are drawn as small filled circles (6px radius) with the primary color
+
+### 3. Undo/Redo
+
+- Add a `history` state: `useState<AnnotationData[]>([])` -- stack of past annotations
+- Add a `historyIndex` state: `useState<number>(-1)` -- current position in history
+- Every time an annotation is created or adjusted, push it onto the history stack (truncating any future entries if we've undone)
+- Undo: decrement index, restore that annotation (or null if index = -1)
+- Redo: increment index, restore that annotation
+- Add Undo/Redo buttons with `Undo2` and `Redo2` icons from lucide-react
+- Keyboard shortcuts: Ctrl+Z for undo, Ctrl+Shift+Z for redo
+
+### Implementation Details
+
+**New state variables:**
+```
+const [history, setHistory] = useState<(AnnotationData | null)[]>([]);
+const [historyIndex, setHistoryIndex] = useState(-1);
+const [draggingHandle, setDraggingHandle] = useState<number | null>(null);
 ```
 
-## Changes
-
-### 1. New Component: `src/components/VideoAnnotator.tsx`
-
-A canvas-based annotation component that overlays on a video frame.
-
-**Props:**
-- `videoUrl: string` -- the uploaded video URL
-- `onAnnotationChange: (annotation: AnnotationData | null) => void`
-
-**Features:**
-- Renders the video (paused on first frame or user-selected frame) with a `<canvas>` overlay sized to match
-- Two drawing modes toggled by buttons: `box` (rectangle) and `freehand` (path)
-- **Box mode**: mousedown sets start point, mousemove draws preview rectangle, mouseup finalizes
-- **Freehand mode**: mousedown starts path, mousemove adds points, mouseup finalizes
-- Clear button resets the canvas
-- Outputs normalized coordinates (0-1 range relative to video dimensions) so annotations are resolution-independent
-
-**AnnotationData type:**
-```typescript
-type AnnotationData = {
-  type: "box";
-  x: number; y: number; width: number; height: number; // all 0-1
-} | {
-  type: "freehand";
-  points: { x: number; y: number }[]; // all 0-1
-  boundingBox: { x: number; y: number; width: number; height: number };
+**Handle hit detection:**
+```
+const HANDLE_RADIUS = 8; // pixels
+const getHandlePositions = (ann, canvas) => {
+  // For box: return 4 corner positions [{x, y}, ...]
+  // For freehand: return bounding box 4 corners
+};
+const hitTestHandles = (coords, handles) => {
+  // Return index of handle within HANDLE_RADIUS, or -1
 };
 ```
 
-### 2. New Edge Function: `supabase/functions/generate-prompt/index.ts`
+**Modified mouseDown flow:**
+1. If annotation exists, check if click is on a handle -> start dragging
+2. Otherwise, start new drawing as before
 
-Calls Lovable AI to generate a model-appropriate prompt from the annotation context.
+**Modified mouseMove flow:**
+1. If `draggingHandle !== null`, update annotation based on handle movement
+2. If `drawing`, existing draw logic
+3. Otherwise, check handle hover to change cursor
 
-**Input:**
-```json
-{
-  "annotation": { "type": "box", "x": 0.3, "y": 0.5, "width": 0.2, "height": 0.3 },
-  "model": "kling",
-  "hasElementImages": true,
-  "hasFrontalImage": false,
-  "userContext": "optional extra instructions from user"
+**pushToHistory helper:**
+```
+const pushToHistory = (ann: AnnotationData | null) => {
+  setHistory(prev => [...prev.slice(0, historyIndex + 1), ann]);
+  setHistoryIndex(prev => prev + 1);
+  setAnnotation(ann);
+  onAnnotationChange(ann);
+};
+```
+
+**Undo/Redo handlers:**
+```
+const undo = () => {
+  if (historyIndex < 0) return;
+  const newIndex = historyIndex - 1;
+  setHistoryIndex(newIndex);
+  const ann = newIndex >= 0 ? history[newIndex] : null;
+  setAnnotation(ann);
+  onAnnotationChange(ann);
+};
+const redo = () => {
+  if (historyIndex >= history.length - 1) return;
+  const newIndex = historyIndex + 1;
+  setHistoryIndex(newIndex);
+  setAnnotation(history[newIndex]);
+  onAnnotationChange(history[newIndex]);
+};
+```
+
+**Updated toolbar:**
+```
+[Box] [Draw] | [Undo] [Redo] | [Clear]   "Box: 30%, 50%"
+```
+
+### Drawing the handles in `redraw()`
+
+After drawing the annotation shape, if not currently in drawing mode, render handles:
+```
+// Draw small circles at each corner
+ctx.fillStyle = "hsl(var(--primary))";
+ctx.strokeStyle = "white";
+ctx.lineWidth = 2;
+for (const handle of handles) {
+  ctx.beginPath();
+  ctx.arc(handle.x, handle.y, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 }
 ```
 
-**System prompt sent to AI:**
-```
-You are a prompt engineer for AI video editing models.
-Given an annotation marking where a product should be placed in a video,
-generate a concise, effective prompt.
+### Cursor changes
 
-Rules for the Kling model:
-- Use @Element1 to reference uploaded product images
-- Use @Video1 to reference the source video
-- Describe the placement location, lighting match, and natural integration
-- Keep the prompt under 200 words
-
-The user has annotated a region at approximately [annotation coordinates as
-percentage position description, e.g. "center-right of the frame, lower half"].
-```
-
-**Returns:** `{ prompt: string }`
-
-### 3. Update `src/pages/Studio.tsx` -- Step 2 Section
-
-- Add `annotation` state: `useState<AnnotationData | null>(null)`
-- Add `generatingPrompt` loading state
-- Import and render `VideoAnnotator` component showing the uploaded video with overlay
-- Add "Generate Prompt with AI" button below the prompt textarea
-- On click, calls the `generate-prompt` edge function with annotation data and model info
-- Response populates the prompt textarea (user can still edit)
-- Save annotation data to `projects.settings` JSON field for persistence
-
-### 4. Update `supabase/config.toml`
-
-Add the new edge function entry:
-```toml
-[functions.generate-prompt]
-verify_jwt = false
-```
+- Default: crosshair (for drawing)
+- Over a handle: `grab` cursor
+- Dragging a handle: `grabbing` cursor
 
 ## Files Changed
 
-- **New**: `src/components/VideoAnnotator.tsx` -- Canvas overlay annotation component
-- **New**: `supabase/functions/generate-prompt/index.ts` -- AI prompt generation
-- **Modified**: `src/pages/Studio.tsx` -- Integrate annotator into Step 2, add AI prompt button
-- **Modified**: `supabase/config.toml` -- Register new function
-
-## Technical Notes
-
-- The canvas uses `position: absolute` over the video element, both wrapped in a `position: relative` container
-- Video is paused and seeked to frame 0 for annotation; user can scrub to pick a frame
-- Annotation coordinates are normalized (0-1) so they work regardless of display size
-- The `projects.settings` JSONB column already exists and can store annotation data without a migration
-- The AI prompt generation uses `google/gemini-3-flash-preview` (default Lovable AI model) via the gateway
-- Model-specific prompt rules are embedded in the system prompt of the edge function, making it easy to add rules for future models
+- **`src/components/VideoAnnotator.tsx`** -- All changes are in this single file
 
