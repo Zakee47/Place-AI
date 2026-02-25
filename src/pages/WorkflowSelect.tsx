@@ -47,6 +47,16 @@ export default function WorkflowSelect() {
     navigate(`/studio/${id}`);
   };
 
+  const selectEditor = async () => {
+    if (selecting || !id) return;
+    setSelecting(true);
+    await supabase
+      .from("projects")
+      .update({ workflow: "editor" } as any)
+      .eq("id", id);
+    navigate(`/editor/${id}`);
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <AppHeader />
@@ -87,17 +97,30 @@ export default function WorkflowSelect() {
             </CardContent>
           </Card>
 
-          {/* Video Editor — Coming Soon */}
-          <Card className="relative cursor-not-allowed border-2 border-dashed opacity-60">
+          {/* Video Editor */}
+          <Card
+            className="group relative cursor-pointer border-2 transition-all hover:border-primary hover:shadow-lg hover:shadow-primary/10"
+            onClick={selectEditor}
+          >
             <CardContent className="flex flex-col items-center p-8 text-center">
-              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl bg-muted">
-                <Scissors className="h-7 w-7 text-muted-foreground" />
+              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl bg-primary/10">
+                <Scissors className="h-7 w-7 text-primary" />
               </div>
-              <h2 className="mb-2 text-xl font-semibold text-muted-foreground">Video Editor</h2>
+              <h2 className="mb-2 text-xl font-semibold">Video Editor</h2>
               <p className="mb-6 text-sm text-muted-foreground">
-                Edit your full-length video with a timeline editor
+                AI-powered video analysis with smart placement detection
               </p>
-              <Badge variant="secondary">Coming Soon</Badge>
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={selecting}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  selectEditor();
+                }}
+              >
+                Get Started <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
             </CardContent>
           </Card>
         </div>
