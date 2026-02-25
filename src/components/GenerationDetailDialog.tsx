@@ -25,7 +25,8 @@ function formatDuration(startedAt: string, completedAt: string | null): string |
 
 export function getElementThumbnail(
   project: Project | undefined,
-  job: MarketplaceJob | undefined
+  job: MarketplaceJob | undefined,
+  fallbackUrl?: string | null
 ): string | null {
   if (project) {
     const settings = project.settings as Record<string, any> | null;
@@ -34,6 +35,7 @@ export function getElementThumbnail(
     if (project.product_image_url) return project.product_image_url;
   }
   if (job?.product_image_url) return job.product_image_url;
+  if (fallbackUrl) return fallbackUrl;
   return null;
 }
 
@@ -41,15 +43,17 @@ interface Props {
   generation: Generation | null;
   project?: Project;
   job?: MarketplaceJob;
+  storageFallbackUrl?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function GenerationDetailDialog({ generation, project, job, open, onOpenChange }: Props) {
+export function GenerationDetailDialog({ generation, project, job, storageFallbackUrl, open, onOpenChange }: Props) {
   if (!generation) return null;
 
   const settings = project?.settings as Record<string, any> | null;
-  const elementUrls: string[] = Array.isArray(settings?.element_image_urls) ? settings.element_image_urls : [];
+  const elementUrls: string[] = Array.isArray(settings?.element_image_urls) ? settings.element_image_urls
+    : storageFallbackUrl ? [storageFallbackUrl] : [];
   const frontalUrl: string | null = settings?.frontal_image_url || null;
   const duration = formatDuration(generation.started_at, generation.completed_at);
 

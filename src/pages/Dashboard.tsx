@@ -35,6 +35,7 @@ export default function Dashboard() {
   const [resultUrlMap, setResultUrlMap] = useState<Record<string, string>>({});
   const [projectMap, setProjectMap] = useState<Record<string, Project>>({});
   const [jobMap, setJobMap] = useState<Record<string, MarketplaceJob>>({});
+  const [elementImageMap, setElementImageMap] = useState<Record<string, string>>({});
   const [selectedGen, setSelectedGen] = useState<Generation | null>(null);
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("newest");
@@ -96,6 +97,30 @@ export default function Dashboard() {
               if (j.project_id) jMap[j.project_id] = j;
             }
             setJobMap(jMap);
+          }
+
+          // Storage fallback for projects missing element_image_urls
+          if (projLookup.data) {
+            const missingProjects = projLookup.data.filter(p => {
+              const s = p.settings as Record<string, any> | null;
+              return !s?.element_image_urls?.length && !p.product_image_url;
+            });
+            if (missingProjects.length > 0) {
+              const elemMap: Record<string, string> = {};
+              await Promise.all(missingProjects.map(async (p) => {
+                const { data: files } = await supabase.storage
+                  .from("products")
+                  .list(`anon/${p.id}`, { limit: 5 });
+                const elementFile = files?.find(f => f.name.startsWith("element_"));
+                if (elementFile) {
+                  const { data } = supabase.storage
+                    .from("products")
+                    .getPublicUrl(`anon/${p.id}/${elementFile.name}`);
+                  elemMap[p.id] = data.publicUrl;
+                }
+              }));
+              setElementImageMap(elemMap);
+            }
           }
         }
       }
@@ -351,7 +376,7 @@ export default function Dashboard() {
                 {generations.map(gen => {
                   const proj = projectMap[gen.project_id];
                   const job = jobMap[gen.project_id];
-                  const thumb = getElementThumbnail(proj, job);
+                  const thumb = getElementThumbnail(proj, job, elementImageMap[gen.project_id]);
                   return (
                     <Card
                       key={gen.id}
@@ -391,6 +416,7 @@ export default function Dashboard() {
               generation={selectedGen}
               project={selectedGen ? projectMap[selectedGen.project_id] : undefined}
               job={selectedGen ? jobMap[selectedGen.project_id] : undefined}
+              storageFallbackUrl={selectedGen ? elementImageMap[selectedGen.project_id] : undefined}
               open={!!selectedGen}
               onOpenChange={(open) => { if (!open) setSelectedGen(null); }}
             />
