@@ -8,13 +8,15 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Video, Clock, FolderOpen, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Video, Clock, FolderOpen, Trash2, RefreshCw, ChevronRight, ImageIcon } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
+import { GenerationDetailDialog, getElementThumbnail } from "@/components/GenerationDetailDialog";
 
 type Project = Tables<"projects">;
 type Generation = Tables<"generations">;
+type MarketplaceJob = Tables<"marketplace_jobs">;
 
 const ANON_USER_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -31,6 +33,9 @@ export default function Dashboard() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [resultUrlMap, setResultUrlMap] = useState<Record<string, string>>({});
+  const [projectMap, setProjectMap] = useState<Record<string, Project>>({});
+  const [jobMap, setJobMap] = useState<Record<string, MarketplaceJob>>({});
+  const [selectedGen, setSelectedGen] = useState<Generation | null>(null);
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("newest");
   const [loading, setLoading] = useState(true);
@@ -70,7 +75,30 @@ export default function Dashboard() {
           }
         }
       }
-      if (genRes.data) setGenerations(genRes.data);
+      if (genRes.data) {
+        setGenerations(genRes.data);
+
+        // Build project & job lookup maps for history tab
+        const projectIds = [...new Set(genRes.data.map(g => g.project_id))];
+        if (projectIds.length > 0) {
+          const [projLookup, jobLookup] = await Promise.all([
+            supabase.from("projects").select("*").in("id", projectIds),
+            supabase.from("marketplace_jobs").select("*").in("project_id", projectIds),
+          ]);
+          if (projLookup.data) {
+            const pMap: Record<string, Project> = {};
+            for (const p of projLookup.data) pMap[p.id] = p;
+            setProjectMap(pMap);
+          }
+          if (jobLookup.data) {
+            const jMap: Record<string, MarketplaceJob> = {};
+            for (const j of jobLookup.data) {
+              if (j.project_id) jMap[j.project_id] = j;
+            }
+            setJobMap(jMap);
+          }
+        }
+      }
       setLoading(false);
     };
     fetchData();
@@ -320,23 +348,52 @@ export default function Dashboard() {
               </Card>
             ) : (
               <div className="space-y-3">
-                {generations.map(gen => (
-                  <Card key={gen.id} className="p-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium">{gen.prompt || "No prompt"}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {gen.model} · {format(new Date(gen.started_at), "MMM d, yyyy HH:mm")}
-                        </p>
+                {generations.map(gen => {
+                  const proj = projectMap[gen.project_id];
+                  const job = jobMap[gen.project_id];
+                  const thumb = getElementThumbnail(proj, job);
+                  return (
+                    <Card
+                      key={gen.id}
+                      className="p-4 cursor-pointer transition-colors hover:bg-muted/30"
+                      onClick={() => setSelectedGen(gen)}
+                    >
+                      <div className="flex items-center gap-3">
+                        {/* Thumbnail */}
+                        <div className="h-12 w-12 shrink-0 rounded-md bg-muted/50 flex items-center justify-center overflow-hidden border border-border">
+                          {thumb ? (
+                            <img src={thumb} alt="Element" className="h-full w-full object-cover" />
+                          ) : (
+                            <ImageIcon className="h-5 w-5 text-muted-foreground/40" />
+                          )}
+                        </div>
+                        {/* Info */}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium line-clamp-2">{gen.prompt || "No prompt"}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {gen.model} · {format(new Date(gen.started_at), "MMM d, yyyy HH:mm")}
+                            {proj ? ` · ${proj.name}` : ""}
+                          </p>
+                        </div>
+                        {/* Status + chevron */}
+                        <Badge variant="secondary" className={statusColors[gen.status]}>
+                          {gen.status}
+                        </Badge>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                       </div>
-                      <Badge variant="secondary" className={statusColors[gen.status]}>
-                        {gen.status}
-                      </Badge>
-                    </div>
-                  </Card>
-                ))}
+                    </Card>
+                  );
+                })}
               </div>
             )}
+
+            <GenerationDetailDialog
+              generation={selectedGen}
+              project={selectedGen ? projectMap[selectedGen.project_id] : undefined}
+              job={selectedGen ? jobMap[selectedGen.project_id] : undefined}
+              open={!!selectedGen}
+              onOpenChange={(open) => { if (!open) setSelectedGen(null); }}
+            />
           </TabsContent>
         </Tabs>
       </main>

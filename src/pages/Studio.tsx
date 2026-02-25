@@ -216,6 +216,17 @@ export default function Studio() {
     }
 
     const referenceImageUrls = await Promise.all(elementUploadPromises);
+
+    // Persist element image URLs to project settings for history display
+    await supabase.from("projects").update({
+      prompt,
+      settings: {
+        ...((project?.settings as Record<string, unknown>) || {}),
+        element_image_urls: referenceImageUrls,
+        frontal_image_url: frontalUrl || null,
+      },
+    }).eq("id", id);
+
     setProgress(25);
 
     // Build elements array for Kling API
