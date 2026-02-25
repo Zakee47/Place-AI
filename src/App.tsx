@@ -12,6 +12,7 @@ import Marketplace from "./pages/Marketplace";
 import MarketplaceJobDetail from "./pages/MarketplaceJobDetail";
 import PostJob from "./pages/PostJob";
 import WorkflowSelect from "./pages/WorkflowSelect";
+import VideoEditor from "./pages/VideoEditor";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -32,6 +33,7 @@ const App = () => (
             <Route path="/marketplace/new" element={<PostJob />} />
             <Route path="/marketplace/:jobId" element={<MarketplaceJobDetail />} />
             <Route path="/project/:id/workflow" element={<WorkflowSelect />} />
+            <Route path="/editor/:id" element={<VideoEditor />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
