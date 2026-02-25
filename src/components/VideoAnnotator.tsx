@@ -20,6 +20,20 @@ type DrawMode = "box" | "freehand";
 const HANDLE_RADIUS = 8;
 const HANDLE_DRAW_RADIUS = 5;
 
+function getResolvedPrimaryColors(): { stroke: string; fill: string } {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim();
+  if (!raw) return { stroke: "hsl(245 80% 55%)", fill: "hsla(245, 80%, 55%, 0.5)" };
+  // raw is like "245 80% 55%"
+  const parts = raw.split(/\s+/);
+  if (parts.length >= 3) {
+    return {
+      stroke: `hsl(${parts[0]}, ${parts[1]}, ${parts[2]})`,
+      fill: `hsla(${parts[0]}, ${parts[1]}, ${parts[2]}, 0.5)`,
+    };
+  }
+  return { stroke: `hsl(${raw})`, fill: `hsla(${raw}, 0.5)` };
+}
+
 function getHandlePositions(ann: AnnotationData, canvas: HTMLCanvasElement): { x: number; y: number }[] {
   if (ann.type === "box") {
     const { x, y, width, height } = ann;
@@ -157,9 +171,10 @@ export function VideoAnnotator({ videoUrl, onAnnotationChange }: VideoAnnotatorP
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!annotation) return;
 
-    ctx.strokeStyle = "hsl(var(--primary))";
+    const colors = getResolvedPrimaryColors();
+    ctx.strokeStyle = colors.stroke;
     ctx.lineWidth = 2;
-    ctx.fillStyle = "hsla(var(--primary), 0.5)";
+    ctx.fillStyle = colors.fill;
 
     if (annotation.type === "box") {
       const x = annotation.x * canvas.width;
@@ -183,7 +198,7 @@ export function VideoAnnotator({ videoUrl, onAnnotationChange }: VideoAnnotatorP
     // Draw handles when not actively drawing
     if (!drawing) {
       const handles = getHandlePositions(annotation, canvas);
-      ctx.fillStyle = "hsl(var(--primary))";
+      ctx.fillStyle = colors.stroke;
       ctx.strokeStyle = "white";
       ctx.lineWidth = 2;
       for (const h of handles) {
@@ -310,9 +325,10 @@ export function VideoAnnotator({ videoUrl, onAnnotationChange }: VideoAnnotatorP
     if (!drawing) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = "hsl(var(--primary))";
+    const colors = getResolvedPrimaryColors();
+    ctx.strokeStyle = colors.stroke;
     ctx.lineWidth = 2;
-    ctx.fillStyle = "hsla(var(--primary), 0.5)";
+    ctx.fillStyle = colors.fill;
 
     if (mode === "box" && startPoint.current) {
       const sx = startPoint.current.x * canvas.width;
