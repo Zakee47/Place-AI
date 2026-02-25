@@ -13,8 +13,9 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Upload, Package, Sparkles,
   ArrowLeft, ArrowRight,
-  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase, RefreshCw
+  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase, RefreshCw, Wand2
 } from "lucide-react";
+import { VideoAnnotator, type AnnotationData } from "@/components/VideoAnnotator";
 
 type Project = Tables<"projects">;
 
@@ -61,6 +62,8 @@ export default function Studio() {
   const [elementImages, setElementImages] = useState<{ file: File; preview: string }[]>([]);
   const [frontalImage, setFrontalImage] = useState<{ file: File; preview: string } | null>(null);
   const [prompt, setPrompt] = useState("");
+  const [annotation, setAnnotation] = useState<AnnotationData | null>(null);
+  const [generatingPrompt, setGeneratingPrompt] = useState(false);
 
   // Step 3: Generate
   const [generating, setGenerating] = useState(false);
@@ -478,44 +481,60 @@ export default function Studio() {
 
         {/* Step 2: Product & Prompt */}
         {step === 2 && (
-          <div className="mx-auto max-w-3xl space-y-6">
+          <div className="mx-auto max-w-4xl space-y-6">
             <div>
               <h2 className="text-xl font-semibold">Product & Prompt</h2>
               <p className="text-sm text-muted-foreground">
-                Upload reference images for your product (referenced as @Element1 in the prompt) and describe what to change.
+                Annotate the video to mark product placement, upload reference images, and describe what to change.
               </p>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-              {/* Element images */}
-              <Card>
-                <CardHeader><CardTitle className="text-sm">Reference Images (Element)</CardTitle></CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2">
-                    {elementImages.map((img, i) => (
-                      <div key={i} className="group relative">
-                        <img src={img.preview} alt={`Element ${i + 1}`} className="aspect-square rounded-lg object-cover" />
-                        <button
-                          onClick={() => removeElementImage(i)}
-                          className="absolute right-1 top-1 rounded-full bg-destructive p-1 text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                    {elementImages.length < 4 && (
-                      <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
-                        <ImagePlus className="mb-1 h-6 w-6 text-muted-foreground/50" />
-                        <span className="text-[10px] text-muted-foreground">Add image</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && addElementImage(e.target.files[0])} />
-                      </label>
-                    )}
+              {/* Left column: Video annotator */}
+              <div className="space-y-4">
+                {videoUrl && (
+                  <div>
+                    <Label className="text-sm font-medium mb-2 block">Video — Annotate Placement Area</Label>
+                    <VideoAnnotator
+                      videoUrl={project?.video_url || videoUrl}
+                      onAnnotationChange={setAnnotation}
+                    />
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Draw on the video to mark where the product should appear.
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground">Up to 4 reference images for @Element1</p>
-                </CardContent>
-              </Card>
+                )}
 
-              {/* Frontal image + prompt */}
+                {/* Element images */}
+                <Card>
+                  <CardHeader><CardTitle className="text-sm">Reference Images (Element)</CardTitle></CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      {elementImages.map((img, i) => (
+                        <div key={i} className="group relative">
+                          <img src={img.preview} alt={`Element ${i + 1}`} className="aspect-square rounded-lg object-cover" />
+                          <button
+                            onClick={() => removeElementImage(i)}
+                            className="absolute right-1 top-1 rounded-full bg-destructive p-1 text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                      {elementImages.length < 4 && (
+                        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
+                          <ImagePlus className="mb-1 h-6 w-6 text-muted-foreground/50" />
+                          <span className="text-[10px] text-muted-foreground">Add image</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && addElementImage(e.target.files[0])} />
+                        </label>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Up to 4 reference images for @Element1</p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Right column: Frontal image + prompt */}
               <div className="space-y-4">
                 <Card>
                   <CardHeader><CardTitle className="text-sm">Frontal Image (Optional)</CardTitle></CardHeader>
@@ -546,6 +565,35 @@ export default function Studio() {
                   <p className="text-xs text-muted-foreground">
                     Use @Element1 to reference your product images. Use @Video1 to reference the video.
                   </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={generatingPrompt}
+                    onClick={async () => {
+                      setGeneratingPrompt(true);
+                      try {
+                        const { data, error } = await supabase.functions.invoke("generate-prompt", {
+                          body: {
+                            annotation,
+                            model: project?.model || "kling",
+                            hasElementImages: elementImages.length > 0,
+                            hasFrontalImage: !!frontalImage,
+                          },
+                        });
+                        if (error) throw error;
+                        if (data?.prompt) setPrompt(data.prompt);
+                        toast({ title: "Prompt generated", description: "You can edit the prompt before generating." });
+                      } catch (err: any) {
+                        toast({ variant: "destructive", title: "Prompt generation failed", description: err.message });
+                      } finally {
+                        setGeneratingPrompt(false);
+                      }
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    {generatingPrompt ? "Generating..." : "Generate Prompt with AI"}
+                  </Button>
                 </div>
               </div>
             </div>
