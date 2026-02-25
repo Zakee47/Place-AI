@@ -1,89 +1,96 @@
 
 
-# Fix Completed Video Display and Add Dashboard Preview
+# Two-Workflow System: Video Clip vs Video Editor
 
-## Problem 1: Completed video not visible in Studio
+## Overview
 
-When Studio loads a completed project, the `useEffect` on line 74 only restores `videoUrl` and `prompt` from the project record. It never checks if the project is completed and never fetches the generation's `result_url`. Since `resultVideoUrl` stays `null`, the side-by-side Before/After view (line 571) never renders -- instead the user sees the "Generate Video" button.
+When a user creates a new project (from Dashboard or Marketplace), they will first see a **workflow selection screen** before entering the Studio. This screen presents two options:
 
-## Problem 2: Dashboard shows generic icon for all projects
+1. **Video Clip** -- The existing 3-step workflow (upload short clip, add product/prompt, generate)
+2. **Video Editor** -- A full video editor for longer videos (coming soon, disabled)
 
-Every project card displays a `<Video>` icon placeholder (line 207 in Dashboard.tsx). Completed projects should show a preview of the generated video.
+## Changes
 
-## Solution
+### 1. Add `workflow` column to the `projects` table
 
-### 1. Studio.tsx -- Restore completed video on load
+A new nullable text column `workflow` on the `projects` table to persist the user's choice. Values: `"clip"` or `"editor"` (null = not yet chosen).
 
-In the existing `useEffect` (line 74), after setting `project`, `videoUrl`, and `prompt`:
-
-- If `data.status === "completed"`, query the `generations` table for the latest completed generation for this project
-- If a `result_url` exists, set `resultVideoUrl` to that URL
-- Auto-navigate to step 3 (`setStep(3)`) so the user sees the result immediately instead of the upload step
-
-```
-// After setProject(data), setVideoUrl, setPrompt...
-if (data.status === "completed") {
-  const { data: gen } = await supabase
-    .from("generations")
-    .select("result_url")
-    .eq("project_id", id)
-    .eq("status", "completed")
-    .order("completed_at", { ascending: false })
-    .limit(1)
-    .single();
-  if (gen?.result_url) {
-    setResultVideoUrl(gen.result_url);
-  }
-  setStep(3);
-}
+```sql
+ALTER TABLE public.projects ADD COLUMN workflow text;
 ```
 
-Also auto-navigate to step 3 when `status === "processing"` so the user sees the polling UI.
+### 2. Create a new Workflow Selection page: `src/pages/WorkflowSelect.tsx`
 
-### 2. Dashboard.tsx -- Show video thumbnail for completed projects
+A simple page shown after project creation but before the Studio. It displays:
 
-For completed projects that have a generation with a `result_url`, display a video thumbnail instead of the generic icon.
+- Project name at the top
+- Two large cards side by side:
+  - **Video Clip**: Icon, title, description ("Upload a short 3-10s clip and generate AI product placement"). Clickable, navigates to `/studio/{id}`.
+  - **Video Editor**: Icon, title, description ("Edit your full-length video with a timeline editor"). Disabled with a "Coming Soon" badge overlay.
 
-Approach:
-- After fetching projects, also fetch the latest completed generation per project (with `result_url`)
-- Build a map of `projectId -> resultUrl`
-- In the card, for completed projects with a result URL, render a `<video>` element (muted, no controls, with a poster-like appearance) instead of the `<Video>` icon
-- Use the video element's built-in poster frame (browsers show the first frame by default)
+When the user clicks "Video Clip":
+- Updates `projects.workflow` to `"clip"`
+- Navigates to `/studio/{id}`
 
+### 3. Update routing in `src/App.tsx`
+
+Add a new route:
 ```
-// Fetch result URLs for completed projects
-const completedIds = projRes.data
-  .filter(p => p.status === "completed")
-  .map(p => p.id);
-
-if (completedIds.length > 0) {
-  const { data: genData } = await supabase
-    .from("generations")
-    .select("project_id, result_url")
-    .in("project_id", completedIds)
-    .eq("status", "completed")
-    .order("completed_at", { ascending: false });
-  // Build map: first result per project
-}
+/project/:id/workflow -> WorkflowSelect
 ```
 
-In the card rendering, replace the placeholder:
-```
-// Instead of always showing <Video> icon:
-{resultUrlMap[project.id] ? (
-  <video
-    src={resultUrlMap[project.id]}
-    muted
-    className="w-full h-full object-cover"
-    preload="metadata"
-  />
-) : (
-  <Video className="h-8 w-8 text-muted-foreground/30" />
-)}
+### 4. Update `src/pages/Dashboard.tsx` -- New Project flow
+
+Change `createProject` to navigate to `/project/{id}/workflow` instead of `/studio/{id}` so the user picks a workflow first.
+
+When clicking an **existing** project card:
+- If `project.workflow` is set (e.g. `"clip"`), navigate directly to `/studio/{id}` (current behavior)
+- If `project.workflow` is null, navigate to `/project/{id}/workflow` (pick workflow first)
+
+### 5. Update `src/pages/MarketplaceJobDetail.tsx` -- Accept Job flow
+
+Change `acceptJob` to navigate to `/project/{id}/workflow` instead of `/studio/{id}`, so marketplace jobs also go through workflow selection.
+
+### 6. Update `src/pages/Studio.tsx` -- Guard for workflow
+
+Add a check at the top: if the loaded project has no `workflow` set, redirect to `/project/{id}/workflow`. This prevents users from landing in the Studio without choosing a workflow.
+
+### 7. Update Supabase types
+
+The types file updates automatically after the migration. The code will cast/handle the new column.
+
+## Workflow Selection UI Layout
+
+```text
++--------------------------------------------------+
+|  AppHeader                                       |
++--------------------------------------------------+
+|                                                  |
+|  "Choose Your Workflow"                          |
+|  "How would you like to work on this project?"   |
+|                                                  |
+|  +---------------------+  +---------------------+|
+|  |  [Film icon]        |  |  [Scissors icon]    ||
+|  |                     |  |                     ||
+|  |  Video Clip         |  |  Video Editor       ||
+|  |                     |  |                     ||
+|  |  Upload a short     |  |  Edit your full     ||
+|  |  3-10s clip and     |  |  length video with  ||
+|  |  generate AI        |  |  a timeline editor  ||
+|  |  product placement  |  |                     ||
+|  |                     |  |  [Coming Soon badge] ||
+|  |  [Get Started ->]   |  |  (disabled/grayed)  ||
+|  +---------------------+  +---------------------+|
+|                                                  |
++--------------------------------------------------+
 ```
 
-### Files changed
+## Files Changed
 
-- `src/pages/Studio.tsx` -- Load `result_url` from generations on mount for completed projects; auto-navigate to step 3
-- `src/pages/Dashboard.tsx` -- Fetch and display video preview thumbnails for completed projects
+- **Migration**: Add `workflow` column to `projects`
+- **New file**: `src/pages/WorkflowSelect.tsx` -- workflow selection page
+- **`src/App.tsx`** -- add `/project/:id/workflow` route
+- **`src/pages/Dashboard.tsx`** -- route new projects to workflow select; route existing projects based on `workflow` value
+- **`src/pages/MarketplaceJobDetail.tsx`** -- route accepted jobs to workflow select
+- **`src/pages/Studio.tsx`** -- redirect to workflow select if `workflow` is not set
 
