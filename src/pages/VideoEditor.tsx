@@ -683,7 +683,7 @@ export default function VideoEditor() {
                             model: project?.model || "kling",
                             hasElementImages: elementImages.length > 0,
                             hasFrontalImage: !!frontalImage,
-                            videoUrl: project?.video_url || selectedClipUrl,
+                            videoUrl: project?.video_url || videoUrl,
                           },
                         });
                         if (error) throw error;
