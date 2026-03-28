@@ -28,7 +28,7 @@ function timeToSeconds(time: string): number {
   return 0;
 }
 
-export function PlacementChat({ videoUrl, productContext, onTimestampClick }: PlacementChatProps) {
+export function PlacementChat({ videoUrl, productContext, productImageUrls, onTimestampClick }: PlacementChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
