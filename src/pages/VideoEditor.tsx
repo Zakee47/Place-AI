@@ -521,46 +521,121 @@ export default function VideoEditor() {
           <div className="mx-auto max-w-4xl space-y-6">
             <div>
               <h2 className="text-xl font-semibold">Product Images</h2>
-              <p className="text-sm text-muted-foreground">Upload reference images for the product you want to place.</p>
+              <p className="text-sm text-muted-foreground">Upload reference images for the product you want to place, or generate new assets with AI.</p>
             </div>
             <div className="grid gap-6 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="text-sm">Reference Images (Element)</CardTitle></CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2">
-                    {elementImages.map((img, i) => (
-                      <div key={i} className="group relative">
-                        <img src={img.preview} alt={`Element ${i + 1}`} className="aspect-square rounded-lg object-cover" />
-                        <button onClick={() => removeElementImage(i)} className="absolute right-1 top-1 rounded-full bg-destructive p-1 text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100">
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                    {elementImages.length < 4 && (
-                      <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
-                        <ImagePlus className="mb-1 h-6 w-6 text-muted-foreground/50" />
-                        <span className="text-[10px] text-muted-foreground">Add image</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && addElementImage(e.target.files[0])} />
+              {/* Left column: Manual uploads */}
+              <div className="space-y-4">
+                <Card>
+                  <CardHeader><CardTitle className="text-sm">Reference Images (Element)</CardTitle></CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      {elementImages.map((img, i) => (
+                        <div key={i} className="group relative">
+                          <img src={img.preview} alt={`Element ${i + 1}`} className="aspect-square rounded-lg object-cover" />
+                          <button onClick={() => removeElementImage(i)} className="absolute right-1 top-1 rounded-full bg-destructive p-1 text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100">
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                      {elementImages.length < 4 && (
+                        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
+                          <ImagePlus className="mb-1 h-6 w-6 text-muted-foreground/50" />
+                          <span className="text-[10px] text-muted-foreground">Add image</span>
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && addElementImage(e.target.files[0])} />
+                        </label>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Up to 4 reference images for @Element1</p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader><CardTitle className="text-sm">Frontal Image (Optional)</CardTitle></CardHeader>
+                  <CardContent>
+                    {!frontalImage ? (
+                      <label className="flex h-24 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
+                        <ImagePlus className="mb-1 h-5 w-5 text-muted-foreground/50" />
+                        <span className="text-xs text-muted-foreground">Front-facing product shot</span>
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleFrontalImage(e.target.files[0])} />
                       </label>
+                    ) : (
+                      <div className="space-y-2">
+                        <img src={frontalImage.preview} alt="Frontal" className="h-24 rounded-lg object-cover" />
+                        <Button variant="outline" size="sm" onClick={() => setFrontalImage(null)}>Replace</Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Right column: AI image generation */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Wand2 className="h-4 w-4 text-primary" />
+                    Generate with AI
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label className="text-xs">Source Image (optional)</Label>
+                    {!aiSourceImage ? (
+                      <label className="flex h-20 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
+                        <ImagePlus className="mb-1 h-5 w-5 text-muted-foreground/50" />
+                        <span className="text-[10px] text-muted-foreground">Upload product to edit</span>
+                        <input type="file" accept="image/*" className="hidden" onChange={e => {
+                          const f = e.target.files?.[0];
+                          if (f) setAiSourceImage({ file: f, preview: URL.createObjectURL(f) });
+                        }} />
+                      </label>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <img src={aiSourceImage.preview} alt="Source" className="h-16 w-16 rounded-lg object-cover" />
+                        <Button variant="ghost" size="sm" onClick={() => setAiSourceImage(null)}>
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">Up to 4 reference images for @Element1</p>
-                </CardContent>
-              </Card>
 
-              <Card>
-                <CardHeader><CardTitle className="text-sm">Frontal Image (Optional)</CardTitle></CardHeader>
-                <CardContent>
-                  {!frontalImage ? (
-                    <label className="flex h-32 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
-                      <ImagePlus className="mb-1 h-5 w-5 text-muted-foreground/50" />
-                      <span className="text-xs text-muted-foreground">Front-facing product shot</span>
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleFrontalImage(e.target.files[0])} />
-                    </label>
-                  ) : (
-                    <div className="space-y-2">
-                      <img src={frontalImage.preview} alt="Frontal" className="h-32 rounded-lg object-cover" />
-                      <Button variant="outline" size="sm" onClick={() => setFrontalImage(null)}>Replace</Button>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Prompt</Label>
+                    <Textarea
+                      value={aiPrompt}
+                      onChange={e => setAiPrompt(e.target.value)}
+                      placeholder="e.g. Generate a clean product shot of this soda can on a white background"
+                      rows={3}
+                      className="text-sm"
+                    />
+                  </div>
+
+                  <Button
+                    onClick={handleGenerateAiImage}
+                    disabled={generatingAiImage || !aiPrompt.trim()}
+                    className="w-full gap-2"
+                    size="sm"
+                  >
+                    {generatingAiImage ? (
+                      <><Loader2 className="h-4 w-4 animate-spin" /> Generating...</>
+                    ) : (
+                      <><Wand2 className="h-4 w-4" /> Generate Image</>
+                    )}
+                  </Button>
+
+                  {aiGeneratedPreview && (
+                    <div className="space-y-3">
+                      <div className="overflow-hidden rounded-lg border border-primary/30">
+                        <img src={aiGeneratedPreview} alt="AI Generated" className="w-full" />
+                      </div>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={addAiImageAsElement} disabled={elementImages.length >= 4} className="flex-1 gap-1 text-xs">
+                          <ImagePlus className="h-3 w-3" /> Add as Reference
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={setAiImageAsFrontal} className="flex-1 gap-1 text-xs">
+                          <Package className="h-3 w-3" /> Set as Frontal
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </CardContent>
