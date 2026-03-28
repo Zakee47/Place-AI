@@ -1,61 +1,42 @@
 
 
-# Restructure Studio Pipeline: 3 Steps → 4 Steps
+# Pass Product Asset Context to Video Analysis Agent
 
-## Overview
+## Problem
 
-Split the current "Product & Prompt" step into two separate steps, and add AI image generation capability using the Gemini 2.5 Flash Image model (NanoBanana) via Lovable AI Gateway.
+The `analyze-video` edge function (scan + chat modes) currently receives only a `productDescription` text string and `productContext` text — but no actual product images. The VideoEditor sends minimal context (`"User has uploaded product reference images"`), so placement proposals are generic and don't account for the product's size, shape, or appearance.
 
-## Current Flow
-1. Upload Video
-2. Product & Prompt (images + annotation + prompt all together)
-3. Generate
+## Solution
 
-## New Flow
-1. **Upload Video** — unchanged
-2. **Product Asset** — upload reference/frontal images OR generate new product assets via AI (NanoBanana)
-3. **Placement Prompt** — video annotator + prompt generation (images carried from step 2, read-only thumbnails shown)
-4. **Generate** — unchanged
+Send product image URLs to the `analyze-video` function so the AI can see the actual product and make placement proposals that match its dimensions, style, and context.
 
 ## Changes
 
-### 1. `src/pages/Studio.tsx` — Restructure steps and add AI image generation
+### 1. `supabase/functions/analyze-video/index.ts`
 
-**Step definitions** (line 42-46):
-- Update `STEPS` array to 4 items: Upload Video, Product Asset, Placement Prompt, Generate
-- Add `ImagePlus` or similar icon for step 2
+**Scan mode:**
+- Accept new `productImageUrls` parameter (array of image URLs — element + frontal images)
+- Add product images as `image_url` content parts alongside the video in the multimodal user message
+- Update system prompt to reference the product images: "You can see the product in the attached images. Consider its size, shape, and style when proposing placements."
 
-**Step 2 — Product Asset** (new UI):
-- Move the reference images grid and frontal image upload from current step 2 into this new step
-- Add a "Generate with AI" section:
-  - User uploads an original product image and enters a text prompt (e.g., "place this soda can on a wooden table")
-  - Calls a new edge function `generate-product-image` which uses `google/gemini-2.5-flash-image` via the Lovable AI Gateway
-  - Displays the generated image and allows the user to add it to the reference images or set as frontal image
-- Navigation: Back → Step 1, Next → Step 3
+**Chat mode:**
+- Accept `productImageUrls` in the request body
+- Include product images in the initial multimodal user message (alongside the video) so the chat agent can reference the product visually throughout the conversation
 
-**Step 3 — Placement Prompt** (slimmed down):
-- Keep the video annotator and prompt textarea + "Generate Prompt with AI" button
-- Show small read-only thumbnails of the product images from step 2 (non-editable, with a link back to step 2 to modify)
-- Remove the image upload UI (already handled in step 2)
+### 2. `src/pages/VideoEditor.tsx`
 
-**Step 4 — Generate**:
-- Same as current step 3, just renumbered
-- Update all `setStep(3)` → `setStep(4)` references, `setStep(2)` → appropriate values
-- Update navigation button labels
+**Scan invocation (~line 249):**
+- Collect uploaded element image URLs and frontal image URL into an array
+- Pass `productImageUrls` in the `analyze-video` request body
 
-### 2. `supabase/functions/generate-product-image/index.ts` — New edge function
+**PlacementChat usage (~line 739):**
+- Pass product image URLs as a new prop to `PlacementChat` instead of the generic text string
 
-- Accepts: `imageUrl` (base64 or public URL of original product), `prompt` (editing instruction)
-- Uses `google/gemini-2.5-flash-image` model with `modalities: ["image", "text"]`
-- Sends the image + prompt as multimodal content
-- Returns the generated image as base64 data URL
-- Includes CORS headers, rate limit (429) and credit (402) error handling
+### 3. `src/components/PlacementChat.tsx`
 
-### 3. Potential Issues to Address
+- Add `productImageUrls?: string[]` prop
+- Pass `productImageUrls` in the `analyze-video` chat request body
 
-- **Step navigation**: All `setStep()` calls and step-based conditionals need updating (step 3 → 4 for Generate, step 2 → 3 for Placement Prompt)
-- **Restored state on load**: When project status is "completed" or "processing", `setStep(3)` must become `setStep(4)`
-- **Next button labels**: Update "Next: Product & Prompt" → "Next: Product Asset", add "Next: Placement Prompt" for step 2
-- **Back button on step 4**: Should go to step 3, not step 2
-- **Generated image size**: Base64 images from the AI can be large; upload to Supabase storage immediately and use the public URL to avoid memory issues
+### Note
+Product images at this point are local blob URLs (from `URL.createObjectURL`). They need to be converted to base64 or uploaded to storage first. The simplest approach: convert element/frontal image Files to base64 data URLs before sending to the edge function, since these are small product photos.
 
