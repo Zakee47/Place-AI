@@ -43,7 +43,7 @@ Identify 3-8 placement opportunities with precise timestamps.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3.1-flash-lite-preview",
+          model: "google/gemini-3-flash-preview",
           messages: [
             { role: "system", content: systemPrompt },
             {
@@ -176,7 +176,7 @@ Keep responses concise and actionable. When suggesting timestamps, be specific.`
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3.1-flash-lite-preview",
+          model: "google/gemini-3-flash-preview",
           messages: chatMessages,
           stream: true,
         }),
