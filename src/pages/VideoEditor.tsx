@@ -75,6 +75,11 @@ export default function VideoEditor() {
   // Step 2
   const [elementImages, setElementImages] = useState<{ file: File; preview: string }[]>([]);
   const [frontalImage, setFrontalImage] = useState<{ file: File; preview: string } | null>(null);
+  // AI image generation
+  const [aiSourceImage, setAiSourceImage] = useState<{ file: File; preview: string } | null>(null);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [generatingAiImage, setGeneratingAiImage] = useState(false);
+  const [aiGeneratedPreview, setAiGeneratedPreview] = useState<string | null>(null);
 
   // Step 3
   const [scanning, setScanning] = useState(false);
