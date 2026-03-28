@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Upload, Package, Sparkles,
   ArrowLeft, ArrowRight,
-  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase, RefreshCw, Wand2
+  Download, Check, ChevronLeft, AlertCircle, X, ImagePlus, Briefcase, RefreshCw, Wand2, Crosshair, Loader2
 } from "lucide-react";
 import { VideoAnnotator, type AnnotationData } from "@/components/VideoAnnotator";
 
@@ -41,8 +41,9 @@ function mapFalError(msg: string): string {
 
 const STEPS = [
   { id: 1, label: "Upload Video", icon: Upload },
-  { id: 2, label: "Product & Prompt", icon: Package },
-  { id: 3, label: "Generate", icon: Sparkles },
+  { id: 2, label: "Product Asset", icon: ImagePlus },
+  { id: 3, label: "Placement Prompt", icon: Crosshair },
+  { id: 4, label: "Generate", icon: Sparkles },
 ];
 
 export default function Studio() {
@@ -58,14 +59,21 @@ export default function Studio() {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
-  // Step 2: Product & Prompt
+  // Step 2: Product Asset
   const [elementImages, setElementImages] = useState<{ file: File; preview: string }[]>([]);
   const [frontalImage, setFrontalImage] = useState<{ file: File; preview: string } | null>(null);
+  // AI image generation
+  const [aiSourceImage, setAiSourceImage] = useState<{ file: File; preview: string } | null>(null);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [generatingAiImage, setGeneratingAiImage] = useState(false);
+  const [aiGeneratedPreview, setAiGeneratedPreview] = useState<string | null>(null);
+
+  // Step 3: Placement Prompt
   const [prompt, setPrompt] = useState("");
   const [annotation, setAnnotation] = useState<AnnotationData | null>(null);
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
 
-  // Step 3: Generate
+  // Step 4: Generate
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState(0);
   const [resultVideoUrl, setResultVideoUrl] = useState<string | null>(null);
@@ -84,7 +92,6 @@ export default function Studio() {
           navigate("/dashboard");
           return;
         }
-        // Guard: redirect to workflow selection if not chosen yet
         if (!(data as any).workflow) {
           navigate(`/project/${id}/workflow`, { replace: true });
           return;
@@ -108,9 +115,9 @@ export default function Studio() {
           if (gen?.result_url) {
             setResultVideoUrl(gen.result_url);
           }
-          setStep(3);
+          setStep(4);
         } else if (data.status === "processing") {
-          setStep(3);
+          setStep(4);
         }
 
         // Check if this project is linked to a marketplace job
@@ -122,7 +129,6 @@ export default function Studio() {
 
         if (jobData) {
           setMarketplaceJob(jobData as any);
-          // Pre-load product images as element images
           const urls: string[] = [];
           if (jobData.product_image_url) urls.push(jobData.product_image_url);
           if (Array.isArray(jobData.additional_image_urls)) {
@@ -184,6 +190,80 @@ export default function Studio() {
     setFrontalImage({ file, preview: URL.createObjectURL(file) });
   };
 
+  // AI image generation (NanoBanana)
+  const handleGenerateAiImage = async () => {
+    if (!aiPrompt.trim()) {
+      toast({ variant: "destructive", title: "Please enter a prompt for AI generation" });
+      return;
+    }
+    setGeneratingAiImage(true);
+    setAiGeneratedPreview(null);
+    try {
+      let imageUrl: string | undefined;
+      if (aiSourceImage) {
+        // Convert file to base64
+        const reader = new FileReader();
+        imageUrl = await new Promise<string>((resolve, reject) => {
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(aiSourceImage.file);
+        });
+      }
+
+      const { data, error } = await supabase.functions.invoke("generate-product-image", {
+        body: { imageUrl, prompt: aiPrompt },
+      });
+      if (error) throw error;
+      if (data?.imageUrl) {
+        setAiGeneratedPreview(data.imageUrl);
+        toast({ title: "Image generated!", description: "You can add it to your reference or frontal images." });
+      } else {
+        throw new Error(data?.error || "No image returned");
+      }
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "AI generation failed", description: err.message });
+    } finally {
+      setGeneratingAiImage(false);
+    }
+  };
+
+  const addAiImageAsElement = async () => {
+    if (!aiGeneratedPreview || !id) return;
+    // Convert base64 to File and upload to storage
+    const res = await fetch(aiGeneratedPreview);
+    const blob = await res.blob();
+    const file = new File([blob], `ai_generated_${Date.now()}.png`, { type: "image/png" });
+
+    const path = `anon/${id}/ai_element_${Date.now()}.png`;
+    await supabase.storage.from("products").upload(path, file, { upsert: true });
+    const { data: urlData } = supabase.storage.from("products").getPublicUrl(path);
+
+    addElementImage(file);
+    // Update preview to use the public URL
+    setElementImages(prev => {
+      const updated = [...prev];
+      updated[updated.length - 1] = { file, preview: urlData.publicUrl };
+      return updated;
+    });
+    setAiGeneratedPreview(null);
+    toast({ title: "Added to reference images" });
+  };
+
+  const setAiImageAsFrontal = async () => {
+    if (!aiGeneratedPreview || !id) return;
+    const res = await fetch(aiGeneratedPreview);
+    const blob = await res.blob();
+    const file = new File([blob], `ai_frontal_${Date.now()}.png`, { type: "image/png" });
+
+    const path = `anon/${id}/ai_frontal_${Date.now()}.png`;
+    await supabase.storage.from("products").upload(path, file, { upsert: true });
+    const { data: urlData } = supabase.storage.from("products").getPublicUrl(path);
+
+    setFrontalImage({ file, preview: urlData.publicUrl });
+    setAiGeneratedPreview(null);
+    toast({ title: "Set as frontal image" });
+  };
+
   // Generate
   const handleGenerate = async () => {
     if (!id || !videoUrl || !prompt) return;
@@ -192,12 +272,9 @@ export default function Studio() {
     setGenerationError(null);
     setResultVideoUrl(null);
 
-    // Save prompt to project
     await supabase.from("projects").update({ prompt }).eq("id", id);
-
     setProgress(10);
 
-    // Upload element images to storage and collect URLs
     const elementUploadPromises = elementImages.map(async (img, i) => {
       const safeName = sanitizeFilename(img.file.name);
       const path = `anon/${id}/element_${i}_${Date.now()}_${safeName}`;
@@ -217,7 +294,6 @@ export default function Studio() {
 
     const referenceImageUrls = await Promise.all(elementUploadPromises);
 
-    // Persist element image URLs to project settings for history display
     await supabase.from("projects").update({
       prompt,
       settings: {
@@ -229,7 +305,6 @@ export default function Studio() {
 
     setProgress(25);
 
-    // Build elements array for Kling API
     const elements = referenceImageUrls.length > 0
       ? [{
           reference_image_urls: referenceImageUrls,
@@ -237,10 +312,8 @@ export default function Studio() {
         }]
       : undefined;
 
-    // Resolve the video URL (use stored public URL, not local blob)
     const resolvedVideoUrl = project?.video_url || videoUrl;
 
-    // Pre-flight validation: elements require a frontal image
     if (elements && elements.length > 0 && !frontalUrl) {
       setGenerating(false);
       setGenerationError("A frontal image is required when using product reference images. Please go back and add one.");
@@ -263,7 +336,6 @@ export default function Studio() {
         throw new Error(detail);
       }
 
-      // The function now always returns { status: "processing", generationId }
       setProgress(100);
       setProject(prev => prev ? { ...prev, status: "processing" as const } : prev);
       toast({
@@ -280,12 +352,11 @@ export default function Studio() {
     }
   };
 
-  // Check generation status for processing projects
+  // Check generation status
   const checkGenerationStatus = async () => {
     if (!id) return;
     setCheckingStatus(true);
     try {
-      // FIX #5: Query most recent generation regardless of status (recovers timed-out generations)
       const { data: gens } = await supabase
         .from("generations")
         .select("id, settings")
@@ -293,11 +364,8 @@ export default function Studio() {
         .order("started_at", { ascending: false })
         .limit(1);
 
-      // Only check if the generation has a fal_request_id (otherwise nothing to check)
       const settings = gens?.[0]?.settings as Record<string, unknown> | null;
       if (!gens || gens.length === 0 || !settings?.fal_request_id) return;
-
-      if (!gens || gens.length === 0) return;
 
       const response = await supabase.functions.invoke("check-generation", {
         body: { generationId: gens[0].id },
@@ -329,11 +397,10 @@ export default function Studio() {
     }
   };
 
-  // Cancel generation (client-side only)
+  // Cancel generation
   const cancelGeneration = async () => {
     if (!id) return;
     try {
-      // Find latest generation for this project
       const { data: gens } = await supabase
         .from("generations")
         .select("id")
@@ -370,14 +437,10 @@ export default function Studio() {
   // Auto-poll every 30s while project is processing
   useEffect(() => {
     if (project?.status !== "processing" || generating || resultVideoUrl) return;
-
-    // Initial check
     checkGenerationStatus();
-
     const interval = setInterval(() => {
       checkGenerationStatus();
     }, 30000);
-
     return () => clearInterval(interval);
   }, [project?.status, generating, resultVideoUrl]);
 
@@ -456,6 +519,7 @@ export default function Studio() {
             </div>
           </div>
         )}
+
         {/* Step 1: Upload Video */}
         {step === 1 && (
           <div className="mx-auto max-w-4xl space-y-6">
@@ -484,39 +548,25 @@ export default function Studio() {
 
             <div className="flex justify-end">
               <Button onClick={() => setStep(2)} disabled={!videoUrl} className="gap-2">
-                Next: Product & Prompt <ArrowRight className="h-4 w-4" />
+                Next: Product Asset <ArrowRight className="h-4 w-4" />
               </Button>
             </div>
           </div>
         )}
 
-        {/* Step 2: Product & Prompt */}
+        {/* Step 2: Product Asset */}
         {step === 2 && (
           <div className="mx-auto max-w-4xl space-y-6">
             <div>
-              <h2 className="text-xl font-semibold">Product & Prompt</h2>
+              <h2 className="text-xl font-semibold">Product Asset</h2>
               <p className="text-sm text-muted-foreground">
-                Annotate the video to mark product placement, upload reference images, and describe what to change.
+                Upload product reference and frontal images, or generate new assets with AI.
               </p>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-              {/* Left column: Video annotator */}
+              {/* Left column: Manual uploads */}
               <div className="space-y-4">
-                {videoUrl && (
-                  <div>
-                    <Label className="text-sm font-medium mb-2 block">Video — Annotate Placement Area</Label>
-                    <VideoAnnotator
-                      videoUrl={project?.video_url || videoUrl}
-                      onAnnotationChange={setAnnotation}
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Draw on the video to mark where the product should appear.
-                    </p>
-                  </div>
-                )}
-
-                {/* Element images */}
                 <Card>
                   <CardHeader><CardTitle className="text-sm">Reference Images (Element)</CardTitle></CardHeader>
                   <CardContent className="space-y-3">
@@ -543,10 +593,7 @@ export default function Studio() {
                     <p className="text-xs text-muted-foreground">Up to 4 reference images for @Element1</p>
                   </CardContent>
                 </Card>
-              </div>
 
-              {/* Right column: Frontal image + prompt */}
-              <div className="space-y-4">
                 <Card>
                   <CardHeader><CardTitle className="text-sm">Frontal Image (Optional)</CardTitle></CardHeader>
                   <CardContent>
@@ -564,7 +611,137 @@ export default function Studio() {
                     )}
                   </CardContent>
                 </Card>
+              </div>
 
+              {/* Right column: AI image generation */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Wand2 className="h-4 w-4 text-primary" />
+                    Generate with AI
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label className="text-xs">Source Image (optional)</Label>
+                    {!aiSourceImage ? (
+                      <label className="flex h-20 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary/50">
+                        <ImagePlus className="mb-1 h-5 w-5 text-muted-foreground/50" />
+                        <span className="text-[10px] text-muted-foreground">Upload product to edit</span>
+                        <input type="file" accept="image/*" className="hidden" onChange={e => {
+                          const f = e.target.files?.[0];
+                          if (f) setAiSourceImage({ file: f, preview: URL.createObjectURL(f) });
+                        }} />
+                      </label>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <img src={aiSourceImage.preview} alt="Source" className="h-16 w-16 rounded-lg object-cover" />
+                        <Button variant="ghost" size="sm" onClick={() => setAiSourceImage(null)}>
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs">Prompt</Label>
+                    <Textarea
+                      value={aiPrompt}
+                      onChange={e => setAiPrompt(e.target.value)}
+                      placeholder="e.g. Generate a clean product shot of this soda can on a white background"
+                      rows={3}
+                      className="text-sm"
+                    />
+                  </div>
+
+                  <Button
+                    onClick={handleGenerateAiImage}
+                    disabled={generatingAiImage || !aiPrompt.trim()}
+                    className="w-full gap-2"
+                    size="sm"
+                  >
+                    {generatingAiImage ? (
+                      <><Loader2 className="h-4 w-4 animate-spin" /> Generating...</>
+                    ) : (
+                      <><Wand2 className="h-4 w-4" /> Generate Image</>
+                    )}
+                  </Button>
+
+                  {aiGeneratedPreview && (
+                    <div className="space-y-3">
+                      <div className="overflow-hidden rounded-lg border border-primary/30">
+                        <img src={aiGeneratedPreview} alt="AI Generated" className="w-full" />
+                      </div>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={addAiImageAsElement} disabled={elementImages.length >= 4} className="flex-1 gap-1 text-xs">
+                          <ImagePlus className="h-3 w-3" /> Add as Reference
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={setAiImageAsFrontal} className="flex-1 gap-1 text-xs">
+                          <Package className="h-3 w-3" /> Set as Frontal
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex justify-between">
+              <Button variant="outline" onClick={() => setStep(1)} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>
+              <Button onClick={() => setStep(3)} className="gap-2">Next: Placement Prompt <ArrowRight className="h-4 w-4" /></Button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Placement Prompt */}
+        {step === 3 && (
+          <div className="mx-auto max-w-4xl space-y-6">
+            <div>
+              <h2 className="text-xl font-semibold">Placement Prompt</h2>
+              <p className="text-sm text-muted-foreground">
+                Annotate the video to mark product placement and generate a prompt for the AI model.
+              </p>
+            </div>
+
+            {/* Read-only product asset thumbnails */}
+            {(elementImages.length > 0 || frontalImage) && (
+              <Card>
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="text-xs font-medium text-muted-foreground">Product Assets:</span>
+                    {elementImages.map((img, i) => (
+                      <img key={i} src={img.preview} alt={`Element ${i + 1}`} className="h-10 w-10 rounded object-cover border border-border" />
+                    ))}
+                    {frontalImage && (
+                      <img src={frontalImage.preview} alt="Frontal" className="h-10 w-10 rounded object-cover border border-primary/50" />
+                    )}
+                    <Button variant="ghost" size="sm" className="text-xs text-primary" onClick={() => setStep(2)}>
+                      Edit Assets
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            <div className="grid gap-6 md:grid-cols-2">
+              {/* Left column: Video annotator */}
+              <div className="space-y-4">
+                {videoUrl && (
+                  <div>
+                    <Label className="text-sm font-medium mb-2 block">Video — Annotate Placement Area</Label>
+                    <VideoAnnotator
+                      videoUrl={project?.video_url || videoUrl}
+                      onAnnotationChange={setAnnotation}
+                    />
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Draw on the video to mark where the product should appear.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Right column: Prompt */}
+              <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>Prompt</Label>
                   <Textarea
@@ -611,14 +788,14 @@ export default function Studio() {
             </div>
 
             <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep(1)} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>
-              <Button onClick={() => setStep(3)} disabled={!prompt} className="gap-2">Next: Generate <ArrowRight className="h-4 w-4" /></Button>
+              <Button variant="outline" onClick={() => setStep(2)} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>
+              <Button onClick={() => setStep(4)} disabled={!prompt} className="gap-2">Next: Generate <ArrowRight className="h-4 w-4" /></Button>
             </div>
           </div>
         )}
 
-        {/* Step 3: Generate */}
-        {step === 3 && (
+        {/* Step 4: Generate */}
+        {step === 4 && (
           <div className="mx-auto max-w-3xl space-y-6">
             <div>
               <h2 className="text-xl font-semibold">Generate & Review</h2>
@@ -732,7 +909,7 @@ export default function Studio() {
             )}
 
             <div className="flex justify-start">
-              <Button variant="outline" onClick={() => setStep(2)} className="gap-2">
+              <Button variant="outline" onClick={() => setStep(3)} className="gap-2">
                 <ArrowLeft className="h-4 w-4" /> Back
               </Button>
             </div>
