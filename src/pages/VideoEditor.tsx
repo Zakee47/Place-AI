@@ -174,6 +174,72 @@ export default function VideoEditor() {
     setFrontalImage({ file, preview: URL.createObjectURL(file) });
   };
 
+  // AI image generation (NanoBanana)
+  const handleGenerateAiImage = async () => {
+    if (!aiPrompt.trim()) {
+      toast({ variant: "destructive", title: "Please enter a prompt for AI generation" });
+      return;
+    }
+    setGeneratingAiImage(true);
+    setAiGeneratedPreview(null);
+    try {
+      let imageUrl: string | undefined;
+      if (aiSourceImage) {
+        const reader = new FileReader();
+        imageUrl = await new Promise<string>((resolve, reject) => {
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(aiSourceImage.file);
+        });
+      }
+      const { data, error } = await supabase.functions.invoke("generate-product-image", {
+        body: { imageUrl, prompt: aiPrompt },
+      });
+      if (error) throw error;
+      if (data?.imageUrl) {
+        setAiGeneratedPreview(data.imageUrl);
+        toast({ title: "Image generated!", description: "You can add it to your reference or frontal images." });
+      } else {
+        throw new Error(data?.error || "No image returned");
+      }
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "AI generation failed", description: err.message });
+    } finally {
+      setGeneratingAiImage(false);
+    }
+  };
+
+  const addAiImageAsElement = async () => {
+    if (!aiGeneratedPreview || !id) return;
+    const res = await fetch(aiGeneratedPreview);
+    const blob = await res.blob();
+    const file = new File([blob], `ai_generated_${Date.now()}.png`, { type: "image/png" });
+    const path = `anon/${id}/ai_element_${Date.now()}.png`;
+    await supabase.storage.from("products").upload(path, file, { upsert: true });
+    const { data: urlData } = supabase.storage.from("products").getPublicUrl(path);
+    addElementImage(file);
+    setElementImages(prev => {
+      const updated = [...prev];
+      updated[updated.length - 1] = { file, preview: urlData.publicUrl };
+      return updated;
+    });
+    setAiGeneratedPreview(null);
+    toast({ title: "Added to reference images" });
+  };
+
+  const setAiImageAsFrontal = async () => {
+    if (!aiGeneratedPreview || !id) return;
+    const res = await fetch(aiGeneratedPreview);
+    const blob = await res.blob();
+    const file = new File([blob], `ai_frontal_${Date.now()}.png`, { type: "image/png" });
+    const path = `anon/${id}/ai_frontal_${Date.now()}.png`;
+    await supabase.storage.from("products").upload(path, file, { upsert: true });
+    const { data: urlData } = supabase.storage.from("products").getPublicUrl(path);
+    setFrontalImage({ file, preview: urlData.publicUrl });
+    setAiGeneratedPreview(null);
+    toast({ title: "Set as frontal image" });
+  };
+
   // Step 3: Scan video
   const scanVideo = async () => {
     if (!videoUrl || scanning) return;
