@@ -263,7 +263,7 @@ export default function VideoEditor() {
     setScanning(true);
     setProposals([]);
     try {
-      const productImageUrls = getProductImageUrls();
+      const productImageUrls = await getProductImageBase64();
       const resp = await supabase.functions.invoke("analyze-video", {
         body: {
           mode: "scan",
