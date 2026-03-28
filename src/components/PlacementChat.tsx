@@ -9,6 +9,7 @@ type Msg = { role: "user" | "assistant"; content: string };
 interface PlacementChatProps {
   videoUrl: string;
   productContext?: string;
+  productImageUrls?: string[];
   onTimestampClick?: (seconds: number) => void;
 }
 
