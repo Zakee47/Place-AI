@@ -81,7 +81,12 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
     let assistantSoFar = "";
     const allMessages = [...messages, userMsg];
 
-    try {
+      // Convert blob URLs to base64 for the AI gateway
+      let resolvedImageUrls: string[] | undefined;
+      if (productImageUrls && productImageUrls.length > 0) {
+        resolvedImageUrls = await Promise.all(productImageUrls.map(blobUrlToBase64));
+      }
+
       const resp = await fetch(ANALYZE_URL, {
         method: "POST",
         headers: {
@@ -93,7 +98,7 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
           videoUrl,
           messages: allMessages,
           productContext,
-          productImageUrls: productImageUrls && productImageUrls.length > 0 ? productImageUrls : undefined,
+          productImageUrls: resolvedImageUrls,
         }),
       });
 
