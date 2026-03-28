@@ -12,7 +12,7 @@ serve(async (req) => {
   }
 
   try {
-    const { mode, videoUrl, productDescription, messages, productContext } = await req.json();
+    const { mode, videoUrl, productDescription, messages, productContext, productImageUrls } = await req.json();
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
@@ -26,15 +26,30 @@ serve(async (req) => {
 
     if (mode === "scan") {
       // Scan mode: structured output via tool calling
+      const hasProductImages = Array.isArray(productImageUrls) && productImageUrls.length > 0;
       const systemPrompt = `You are a video analysis expert specializing in product placement opportunities.
 Analyze the provided video and identify segments where a product could be naturally placed.
+${hasProductImages ? "You can see the actual product in the attached images. Consider its size, shape, color, and style when proposing placements — ensure the surface and context match the product dimensions and aesthetic." : ""}
 Look for:
-- Stable flat surfaces (tables, desks, counters, shelves)
+- Stable flat surfaces (tables, desks, counters, shelves) that match the product's size
 - Low-motion segments where placement would look natural
 - High-engagement moments that maximize visibility
 - Areas with good lighting and clear visibility
 ${productDescription ? `The product being placed is: ${productDescription}` : ""}
 Identify 3-8 placement opportunities with precise timestamps.`;
+
+      const userContent: any[] = [
+        { type: "video_url", video_url: { url: videoUrl } },
+      ];
+      if (hasProductImages) {
+        for (const imgUrl of productImageUrls) {
+          userContent.push({ type: "image_url", image_url: { url: imgUrl } });
+        }
+      }
+      userContent.push({
+        type: "text",
+        text: `Analyze this video and identify the best product placement opportunities.${hasProductImages ? " The product images are attached — consider the product's physical dimensions, shape, and style when evaluating surfaces and scenes." : ""} Return structured proposals with timestamps, confidence scores, and reasoning.`,
+      });
 
       const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
@@ -46,16 +61,7 @@ Identify 3-8 placement opportunities with precise timestamps.`;
           model: "google/gemini-3-flash-preview",
           messages: [
             { role: "system", content: systemPrompt },
-            {
-              role: "user",
-              content: [
-                { type: "video_url", video_url: { url: videoUrl } },
-                {
-                  type: "text",
-                  text: "Analyze this video and identify the best product placement opportunities. Return structured proposals with timestamps, confidence scores, and reasoning.",
-                },
-              ],
-            },
+            { role: "user", content: userContent },
           ],
           tools: [
             {
@@ -149,22 +155,28 @@ Identify 3-8 placement opportunities with precise timestamps.`;
       });
     } else if (mode === "chat") {
       // Chat mode: streaming SSE
+      const hasProductImages = Array.isArray(productImageUrls) && productImageUrls.length > 0;
       const systemPrompt = `You are an AI video analysis agent specializing in product placement.
 You have analyzed a video and can discuss its content in detail.
+${hasProductImages ? "You can see the actual product in the attached images. Use this visual context to give placement advice that accounts for the product's size, shape, color, and style." : ""}
 Your role is to help the user identify the perfect segments for product placement.
 You can reference specific timestamps in the video using the format [MM:SS].
 ${productContext ? `Product context: ${productContext}` : ""}
 Keep responses concise and actionable. When suggesting timestamps, be specific.`;
 
+      const initialUserContent: any[] = [
+        { type: "video_url", video_url: { url: videoUrl } },
+      ];
+      if (hasProductImages) {
+        for (const imgUrl of productImageUrls) {
+          initialUserContent.push({ type: "image_url", image_url: { url: imgUrl } });
+        }
+      }
+      initialUserContent.push({ type: "text", text: "I've uploaded a video and product images for analysis. I'll ask questions about it." });
+
       const chatMessages = [
         { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "video_url", video_url: { url: videoUrl } },
-            { type: "text", text: "I've uploaded a video for analysis. I'll ask questions about it." },
-          ],
-        },
+        { role: "user", content: initialUserContent },
         { role: "assistant", content: "I've reviewed your video. I can help you identify the best segments for product placement. What would you like to know?" },
         ...(messages || []),
       ];

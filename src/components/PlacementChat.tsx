@@ -9,6 +9,7 @@ type Msg = { role: "user" | "assistant"; content: string };
 interface PlacementChatProps {
   videoUrl: string;
   productContext?: string;
+  productImageUrls?: string[];
   onTimestampClick?: (seconds: number) => void;
 }
 
@@ -27,7 +28,7 @@ function timeToSeconds(time: string): number {
   return 0;
 }
 
-export function PlacementChat({ videoUrl, productContext, onTimestampClick }: PlacementChatProps) {
+export function PlacementChat({ videoUrl, productContext, productImageUrls, onTimestampClick }: PlacementChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -80,6 +81,7 @@ export function PlacementChat({ videoUrl, productContext, onTimestampClick }: Pl
           videoUrl,
           messages: allMessages,
           productContext,
+          productImageUrls: productImageUrls && productImageUrls.length > 0 ? productImageUrls : undefined,
         }),
       });
 
