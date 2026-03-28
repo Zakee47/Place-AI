@@ -22,7 +22,7 @@ serve(async (req) => {
   }
 
   try {
-    const { annotation, model, hasElementImages, hasFrontalImage, userContext } =
+    const { annotation, model, hasElementImages, hasFrontalImage, userContext, videoUrl } =
       await req.json();
 
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
@@ -57,8 +57,16 @@ serve(async (req) => {
     }
 
     const systemPrompt = `You are a prompt engineer for AI video editing models.
-Given an annotation marking where a product should be placed in a video,
-generate a concise, effective prompt.
+You will be given a video and an annotation marking where a product should be placed.
+
+First, analyze the video to understand:
+- The scene content, environment, and setting
+- Lighting conditions (direction, color temperature, intensity)
+- Surface types and textures at the annotated region
+- Camera movement and angle
+- Any objects already present in the annotated area
+
+Then, generate a concise, effective prompt that leverages this scene understanding to describe how the product should be naturally integrated at the annotated position.
 
 ${modelRules}
 
@@ -69,6 +77,19 @@ Context:
 ${userContext ? `- Additional user instructions: ${userContext}` : ""}
 
 Return ONLY the prompt text, nothing else. No explanations, no markdown.`;
+
+    // Build multimodal user content
+    const userContent: any[] = [];
+    if (videoUrl) {
+      userContent.push({
+        type: "video_url",
+        video_url: { url: videoUrl },
+      });
+    }
+    userContent.push({
+      type: "text",
+      text: "Analyze the video and generate the video editing prompt based on the annotation and context provided.",
+    });
 
     const response = await fetch(
       "https://ai.gateway.lovable.dev/v1/chat/completions",
@@ -82,11 +103,7 @@ Return ONLY the prompt text, nothing else. No explanations, no markdown.`;
           model: "google/gemini-3-flash-preview",
           messages: [
             { role: "system", content: systemPrompt },
-            {
-              role: "user",
-              content:
-                "Generate the video editing prompt based on the annotation and context provided.",
-            },
+            { role: "user", content: userContent },
           ],
         }),
       }
