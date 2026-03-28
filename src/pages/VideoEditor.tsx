@@ -241,13 +241,25 @@ export default function VideoEditor() {
   };
 
   // Step 3: Scan video
+  const getProductImageUrls = (): string[] => {
+    const urls: string[] = [];
+    elementImages.forEach(img => urls.push(img.preview));
+    if (frontalImage) urls.push(frontalImage.preview);
+    return urls;
+  };
+
   const scanVideo = async () => {
     if (!videoUrl || scanning) return;
     setScanning(true);
     setProposals([]);
     try {
+      const productImageUrls = getProductImageUrls();
       const resp = await supabase.functions.invoke("analyze-video", {
-        body: { mode: "scan", videoUrl: project?.video_url || videoUrl },
+        body: {
+          mode: "scan",
+          videoUrl: project?.video_url || videoUrl,
+          productImageUrls: productImageUrls.length > 0 ? productImageUrls : undefined,
+        },
       });
       if (resp.error) throw new Error(resp.data?.error || resp.error.message);
       setProposals(resp.data?.proposals || []);
