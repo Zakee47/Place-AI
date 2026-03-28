@@ -81,6 +81,7 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
           videoUrl,
           messages: allMessages,
           productContext,
+          productImageUrls: productImageUrls && productImageUrls.length > 0 ? productImageUrls : undefined,
         }),
       });
 

@@ -751,6 +751,7 @@ export default function VideoEditor() {
                 <PlacementChat
                   videoUrl={project?.video_url || videoUrl || ""}
                   productContext={elementImages.length > 0 ? "User has uploaded product reference images" : undefined}
+                  productImageUrls={getProductImageUrls()}
                   onTimestampClick={seekVideo}
                 />
               </div>
