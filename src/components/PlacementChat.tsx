@@ -28,6 +28,18 @@ function timeToSeconds(time: string): number {
   return 0;
 }
 
+async function blobUrlToBase64(url: string): Promise<string> {
+  if (!url.startsWith("blob:")) return url;
+  const resp = await fetch(url);
+  const blob = await resp.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function PlacementChat({ videoUrl, productContext, productImageUrls, onTimestampClick }: PlacementChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
