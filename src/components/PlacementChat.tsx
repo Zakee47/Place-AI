@@ -28,6 +28,18 @@ function timeToSeconds(time: string): number {
   return 0;
 }
 
+async function blobUrlToBase64(url: string): Promise<string> {
+  if (!url.startsWith("blob:")) return url;
+  const resp = await fetch(url);
+  const blob = await resp.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function PlacementChat({ videoUrl, productContext, productImageUrls, onTimestampClick }: PlacementChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -70,6 +82,12 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
     const allMessages = [...messages, userMsg];
 
     try {
+      // Convert blob URLs to base64 for the AI gateway
+      let resolvedImageUrls: string[] | undefined;
+      if (productImageUrls && productImageUrls.length > 0) {
+        resolvedImageUrls = await Promise.all(productImageUrls.map(blobUrlToBase64));
+      }
+
       const resp = await fetch(ANALYZE_URL, {
         method: "POST",
         headers: {
@@ -81,7 +99,7 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
           videoUrl,
           messages: allMessages,
           productContext,
-          productImageUrls: productImageUrls && productImageUrls.length > 0 ? productImageUrls : undefined,
+          productImageUrls: resolvedImageUrls,
         }),
       });
 
