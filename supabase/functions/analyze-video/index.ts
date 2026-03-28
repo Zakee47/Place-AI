@@ -26,15 +26,30 @@ serve(async (req) => {
 
     if (mode === "scan") {
       // Scan mode: structured output via tool calling
+      const hasProductImages = Array.isArray(productImageUrls) && productImageUrls.length > 0;
       const systemPrompt = `You are a video analysis expert specializing in product placement opportunities.
 Analyze the provided video and identify segments where a product could be naturally placed.
+${hasProductImages ? "You can see the actual product in the attached images. Consider its size, shape, color, and style when proposing placements — ensure the surface and context match the product dimensions and aesthetic." : ""}
 Look for:
-- Stable flat surfaces (tables, desks, counters, shelves)
+- Stable flat surfaces (tables, desks, counters, shelves) that match the product's size
 - Low-motion segments where placement would look natural
 - High-engagement moments that maximize visibility
 - Areas with good lighting and clear visibility
 ${productDescription ? `The product being placed is: ${productDescription}` : ""}
 Identify 3-8 placement opportunities with precise timestamps.`;
+
+      const userContent: any[] = [
+        { type: "video_url", video_url: { url: videoUrl } },
+      ];
+      if (hasProductImages) {
+        for (const imgUrl of productImageUrls) {
+          userContent.push({ type: "image_url", image_url: { url: imgUrl } });
+        }
+      }
+      userContent.push({
+        type: "text",
+        text: `Analyze this video and identify the best product placement opportunities.${hasProductImages ? " The product images are attached — consider the product's physical dimensions, shape, and style when evaluating surfaces and scenes." : ""} Return structured proposals with timestamps, confidence scores, and reasoning.`,
+      });
 
       const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
         method: "POST",
@@ -46,16 +61,7 @@ Identify 3-8 placement opportunities with precise timestamps.`;
           model: "google/gemini-3-flash-preview",
           messages: [
             { role: "system", content: systemPrompt },
-            {
-              role: "user",
-              content: [
-                { type: "video_url", video_url: { url: videoUrl } },
-                {
-                  type: "text",
-                  text: "Analyze this video and identify the best product placement opportunities. Return structured proposals with timestamps, confidence scores, and reasoning.",
-                },
-              ],
-            },
+            { role: "user", content: userContent },
           ],
           tools: [
             {
