@@ -1,19 +1,28 @@
 
 
-# Switch All AI Models to gemini-3.1-flash-lite-preview via Lovable AI Gateway
+# Enhance Prompt Generation with Video Context
 
-## Overview
+## Problem
 
-Update all three edge functions that call AI models to use `google/gemini-3.1-flash-lite-preview` via the existing Lovable AI Gateway. No API format changes needed — just model name updates.
+Currently, the `generate-prompt` edge function only receives annotation coordinates, product image flags, and optional user text. It has **no access to the actual video**, so it generates generic prompts without understanding the scene content (lighting, objects, surfaces, camera angle, etc.).
+
+## Solution
+
+Send the video URL to the `generate-prompt` function so it can use Gemini's multimodal (video understanding) capability to analyze the video frame at the annotated region and generate a context-aware prompt for the Kling model.
 
 ## Changes
 
 ### 1. `supabase/functions/generate-prompt/index.ts`
-- Change model from `google/gemini-3-flash-preview` to `google/gemini-3.1-flash-lite-preview`
+- Accept a new `videoUrl` parameter in the request body
+- Change the AI request from text-only to **multimodal** — include the video as a `video_url` content part alongside the text system prompt
+- Update the system prompt to instruct the model to:
+  - Describe what it sees in the video at the annotated region (surface type, lighting, colors, camera movement)
+  - Combine that scene understanding with the annotation position to craft a Kling-optimized prompt
+  - Reference @Element1 and @Video1 appropriately
 
-### 2. `supabase/functions/analyze-video/index.ts`
-- **Scan mode**: Change model from `google/gemini-2.5-pro` to `google/gemini-3.1-flash-lite-preview`
-- **Chat mode**: Change model from `google/gemini-2.5-flash` to `google/gemini-3.1-flash-lite-preview`
+### 2. `src/pages/Studio.tsx` (line ~586)
+- Add `videoUrl` to the `generate-prompt` invocation body so the edge function receives the video
 
-No other changes required — all functions already use the Lovable AI Gateway with `LOVABLE_API_KEY`.
+### 3. `src/pages/VideoEditor.tsx` (line ~680)
+- Add `videoUrl` (the selected clip URL or full video URL) to the `generate-prompt` invocation body
 
