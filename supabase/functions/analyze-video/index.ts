@@ -155,22 +155,28 @@ Identify 3-8 placement opportunities with precise timestamps.`;
       });
     } else if (mode === "chat") {
       // Chat mode: streaming SSE
+      const hasProductImages = Array.isArray(productImageUrls) && productImageUrls.length > 0;
       const systemPrompt = `You are an AI video analysis agent specializing in product placement.
 You have analyzed a video and can discuss its content in detail.
+${hasProductImages ? "You can see the actual product in the attached images. Use this visual context to give placement advice that accounts for the product's size, shape, color, and style." : ""}
 Your role is to help the user identify the perfect segments for product placement.
 You can reference specific timestamps in the video using the format [MM:SS].
 ${productContext ? `Product context: ${productContext}` : ""}
 Keep responses concise and actionable. When suggesting timestamps, be specific.`;
 
+      const initialUserContent: any[] = [
+        { type: "video_url", video_url: { url: videoUrl } },
+      ];
+      if (hasProductImages) {
+        for (const imgUrl of productImageUrls) {
+          initialUserContent.push({ type: "image_url", image_url: { url: imgUrl } });
+        }
+      }
+      initialUserContent.push({ type: "text", text: "I've uploaded a video and product images for analysis. I'll ask questions about it." });
+
       const chatMessages = [
         { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "video_url", video_url: { url: videoUrl } },
-            { type: "text", text: "I've uploaded a video for analysis. I'll ask questions about it." },
-          ],
-        },
+        { role: "user", content: initialUserContent },
         { role: "assistant", content: "I've reviewed your video. I can help you identify the best segments for product placement. What would you like to know?" },
         ...(messages || []),
       ];
