@@ -241,10 +241,20 @@ export default function VideoEditor() {
   };
 
   // Step 3: Scan video
-  const getProductImageUrls = (): string[] => {
+  const getProductImageBase64 = async (): Promise<string[]> => {
+    const toBase64 = (file: File): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
     const urls: string[] = [];
-    elementImages.forEach(img => urls.push(img.preview));
-    if (frontalImage) urls.push(frontalImage.preview);
+    for (const img of elementImages) {
+      urls.push(await toBase64(img.file));
+    }
+    if (frontalImage) urls.push(await toBase64(frontalImage.file));
     return urls;
   };
 
