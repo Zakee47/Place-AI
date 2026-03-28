@@ -81,6 +81,7 @@ export function PlacementChat({ videoUrl, productContext, productImageUrls, onTi
     let assistantSoFar = "";
     const allMessages = [...messages, userMsg];
 
+    try {
       // Convert blob URLs to base64 for the AI gateway
       let resolvedImageUrls: string[] | undefined;
       if (productImageUrls && productImageUrls.length > 0) {
