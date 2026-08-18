@@ -87,6 +87,13 @@ npm run dev
 
 The app will be available at `http://localhost:5173`.
 
+### Environment
+
+Configure these variables for the Supabase Edge Functions that call the OpenAI-compatible AI endpoint:
+
+- `AI_GATEWAY_URL` — the chat-completions endpoint URL
+- `AI_API_KEY` — the bearer token for the AI endpoint
+
 ---
 
 ## Project Structure
