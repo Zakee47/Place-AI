@@ -1,21 +1,28 @@
+<h1 align="center">PlaceAI</h1>
+
 <p align="center">
-  <h1 align="center">PlaceAI</h1>
-  <p align="center"><strong>Monetize Your Content Without Selling Out.</strong></p>
-  <p align="center">AI-powered product placement for micro-creators. Insert branded products into any video post-production — no scripts, no ad reads, no yellow bars.</p>
+  <b>Place the product in the shot, not in the script.</b><br>
+  <sub>Video product placement in post-production, with a marketplace for brand briefs.</sub>
 </p>
+
+![The PlaceAI web app](docs/readme/overview.jpg)
+
+## ▍The demo
+
+![A walkthrough of the local PlaceAI landing page and marketplace](docs/readme/demo.gif)
+
+This is the local app, not a fresh generation run. Live project and generation flows need the Supabase and provider setup.
+
+```mermaid
+flowchart LR
+    A["Choose a video and scrub to a frame"] --> B["Mask the placement area"]
+    B --> C["Generate a product placement"]
+    C --> D["Review, save, or export"]
+```
 
 ---
 
-<!-- Replace with your own before/after screenshot -->
-<p align="center">
-  <img src="docs/before-after-preview.png" alt="PlaceAI Before & After — AI product placement in action" width="720" />
-</p>
-
-<p align="center"><em>Before & After: A product seamlessly placed into existing video content using AI.</em></p>
-
----
-
-## Why PlaceAI?
+## ▍Why PlaceAI?
 
 ### 🎯 The Micro-Creator Advantage: High-Density Trust
 
@@ -69,23 +76,28 @@ We are entering an era of "AI slop" — limitless, cheap, AI-generated content t
 
 ---
 
-## Getting Started
+## ▍Run it
 
 ```bash
 # Clone the repository
-git clone <YOUR_GIT_URL>
+git clone https://github.com/Zakee47/Place-AI.git
 
 # Navigate to the project
-cd placeai
+cd Place-AI
 
 # Install dependencies
-npm install
+bun install --frozen-lockfile
 
 # Start the development server
-npm run dev
+bun run dev
 ```
 
 The app will be available at `http://localhost:5173`.
+
+For live workflows, use your own Supabase project: set `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY`, apply the migrations, and deploy
+[`supabase/functions/`](supabase/functions). Configure `LOVABLE_API_KEY` and
+`FAL_KEY` as server-side function secrets, not as public Vite variables.
 
 ---
 
