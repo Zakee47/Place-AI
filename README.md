@@ -5,11 +5,13 @@
   <sub>Video product placement in post-production, with a marketplace for brand briefs.</sub>
 </p>
 
-![The PlaceAI web app](docs/readme/overview.jpg)
+![A product-placement brief being drafted in the PlaceAI marketplace](docs/readme/overview.jpg)
 
 ## ▍The demo
 
-![A walkthrough of the local PlaceAI landing page and marketplace](docs/readme/demo.gif)
+![Filling in a sample brand, product, and budget in the marketplace job form](docs/readme/demo.gif)
+
+The brief isn't submitted, and the clip does not generate a video.
 
 This is the local app, not a fresh generation run. Live project and generation flows need the Supabase and provider setup.
 
