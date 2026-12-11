@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f0d1f"/>
+      <stop offset="1" stop-color="#1b1640"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6d5dfc"/>
+      <stop offset="1" stop-color="#a99bff"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      .card { fill:#1f1a45; stroke:#3b3378; stroke-width:1.5; }
+      .t { fill:#ece9ff; font-size:15px; font-weight:600; }
+      .s { fill:#a7a1d6; font-size:11.5px; }
+      .k { fill:#8c84c9; font-size:10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:1px; }
+      .wire { stroke:#3b3378; stroke-width:2; fill:none; }
+      .flow { stroke:url(#accent); stroke-width:2.5; fill:none; stroke-dasharray:6 10; animation: dash 1.2s linear infinite; }
+      @keyframes dash { to { stroke-dashoffset:-32; } }
+      .pulse { animation: pulse 4.8s ease-in-out infinite; }
+      .d1 { animation-delay:0s; } .d2 { animation-delay:1.2s; } .d3 { animation-delay:2.4s; } .d4 { animation-delay:3.6s; }
+      @keyframes pulse { 0%,100% { stroke:#3b3378; } 12% { stroke:#a99bff; } 30% { stroke:#3b3378; } }
+      .prod { animation: drop 4.8s ease-in-out infinite; transform-origin: 838px 150px; }
+      @keyframes drop { 0%,70% { opacity:0; transform: translateY(-14px) scale(.8); } 82%,100% { opacity:1; transform: translateY(0) scale(1); } }
+    </style>
+  </defs>
+  <rect width="960" height="300" rx="18" fill="url(#bg)"/>
+  <text x="40" y="44" class="k">PLACEAI · AI PRODUCT PLACEMENT PIPELINE (ILLUSTRATION)</text>
+
+  <path class="wire" d="M200 160 H246 M414 160 H460 M628 160 H674"/>
+  <path class="flow" d="M200 160 H246 M414 160 H460 M628 160 H674"/>
+
+  <g>
+    <rect class="card pulse d1" x="40" y="90" width="160" height="140" rx="14"/>
+    <text x="58" y="118" class="k">01 · UPLOAD</text>
+    <rect x="58" y="132" width="124" height="54" rx="6" fill="#2a2360"/>
+    <path d="M112 147 l20 12 -20 12z" fill="#a99bff"/>
+    <text x="58" y="206" class="t">Source clip</text>
+    <text x="58" y="222" class="s">videos bucket</text>
+  </g>
+  <g>
+    <rect class="card pulse d2" x="254" y="90" width="160" height="140" rx="14"/>
+    <text x="272" y="118" class="k">02 · ANALYZE</text>
+    <rect x="272" y="132" width="124" height="54" rx="6" fill="#2a2360"/>
+    <rect x="300" y="142" width="44" height="34" rx="4" fill="none" stroke="#a99bff" stroke-dasharray="4 3" stroke-width="1.5"/>
+    <text x="272" y="206" class="t">Scan + annotate</text>
+    <text x="272" y="222" class="s">Gemini · analyze-video</text>
+  </g>
+  <g>
+    <rect class="card pulse d3" x="468" y="90" width="160" height="140" rx="14"/>
+    <text x="486" y="118" class="k">03 · PROMPT</text>
+    <rect x="486" y="132" width="124" height="54" rx="6" fill="#2a2360"/>
+    <rect x="496" y="144" width="80" height="6" rx="3" fill="#6d5dfc"/>
+    <rect x="496" y="156" width="104" height="6" rx="3" fill="#4a4196"/>
+    <rect x="496" y="168" width="64" height="6" rx="3" fill="#4a4196"/>
+    <text x="486" y="206" class="t">Product + prompt</text>
+    <text x="486" y="222" class="s">generate-prompt</text>
+  </g>
+  <g>
+    <rect class="card pulse d4" x="682" y="90" width="238" height="140" rx="14"/>
+    <text x="700" y="118" class="k">04 · GENERATE</text>
+    <rect x="700" y="132" width="202" height="54" rx="6" fill="#2a2360"/>
+    <rect x="740" y="168" width="124" height="8" rx="2" fill="#3b3378"/>
+    <g class="prod" filter="url(#glow)">
+      <rect x="826" y="146" width="22" height="22" rx="4" fill="#a99bff"/>
+    </g>
+    <text x="700" y="206" class="t">Edited video</text>
+    <text x="700" y="222" class="s">Kling O3 v2v edit via fal.ai</text>
+  </g>
+  <text x="40" y="270" class="s">Upload a clip → find a placement spot → write the edit prompt → insert the product with a video-to-video model.</text>
+</svg>
